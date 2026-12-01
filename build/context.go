@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 
 	"golang.org/x/tools/go/buildutil"
 
@@ -82,15 +81,15 @@ type XContext interface {
 // features.
 type simpleCtx struct {
 	bctx         build.Context
-	stdPkgCache  *sync.Map // map[importPath]bool
-	isVirtual    bool      // Imported packages don't have a physical directory on disk.
-	noPostTweaks bool      // Don't apply post-load tweaks to packages. For tests only.
+	pkgs         *pkgCache
+	isVirtual    bool // Imported packages don't have a physical directory on disk.
+	noPostTweaks bool // Don't apply post-load tweaks to packages. For tests only.
 }
 
 // Import implements XContext.Import().
 func (sc simpleCtx) Import(importPath string, srcDir string, mode build.ImportMode) (*PackageData, error) {
 	bctx, mode := sc.applyPreloadTweaks(importPath, srcDir, mode)
-	pkg, err := bctx.Import(importPath, srcDir, mode)
+	pkg, err := sc.pkgs.importPackage(bctx, importPath, srcDir, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -148,13 +147,8 @@ func (sc simpleCtx) Match(patterns []string) ([]string, error) {
 		return matches, nil
 	}
 
-	args := append([]string{
-		"-e", "-compiler=gc",
-		"-tags=" + strings.Join(sc.bctx.BuildTags, ","),
-		"-installsuffix=" + sc.bctx.InstallSuffix,
-		"-f={{.ImportPath}}",
-		"--",
-	}, patterns...)
+	args := append(goListFlags(sc.bctx), "-f={{.ImportPath}}", "--")
+	args = append(args, patterns...)
 
 	out, err := sc.gotool("list", args...)
 	if err != nil {
@@ -181,11 +175,17 @@ func (sc simpleCtx) gotool(subcommand string, args ...string) (string, error) {
 	if sc.isVirtual {
 		panic(fmt.Errorf("can't use go tool with a virtual build context"))
 	}
-	args = append([]string{subcommand}, args...)
-	cmd := exec.Command(filepath.Join(sc.bctx.GOROOT, "bin", "go"), args...)
+	return runGoTool(sc.bctx, subcommand, args...)
+}
 
-	if sc.bctx.Dir != "" {
-		cmd.Dir = sc.bctx.Dir
+// runGoTool executes the go tool set up for bctx the same way go/build does,
+// and returns standard output.
+func runGoTool(bctx build.Context, subcommand string, args ...string) (string, error) {
+	args = append([]string{subcommand}, args...)
+	cmd := exec.Command(filepath.Join(bctx.GOROOT, "bin", "go"), args...)
+
+	if bctx.Dir != "" {
+		cmd.Dir = bctx.Dir
 	}
 
 	var stdout, stderr strings.Builder
@@ -193,14 +193,14 @@ func (sc simpleCtx) gotool(subcommand string, args ...string) (string, error) {
 	cmd.Stderr = &stderr
 
 	cgo := "0"
-	if sc.bctx.CgoEnabled {
+	if bctx.CgoEnabled {
 		cgo = "1"
 	}
-	cmd.Env = append(os.Environ(),
-		"GOOS="+sc.bctx.GOOS,
-		"GOARCH="+sc.bctx.GOARCH,
-		"GOROOT="+sc.bctx.GOROOT,
-		"GOPATH="+sc.bctx.GOPATH,
+	cmd.Env = append(cmd.Environ(),
+		"GOOS="+bctx.GOOS,
+		"GOARCH="+bctx.GOARCH,
+		"GOROOT="+bctx.GOROOT,
+		"GOPATH="+bctx.GOPATH,
 		"CGO_ENABLED="+cgo,
 	)
 
@@ -208,6 +208,16 @@ func (sc simpleCtx) gotool(subcommand string, args ...string) (string, error) {
 		return "", fmt.Errorf("go tool error: %v: %w\n%s", cmd, err, stderr.String())
 	}
 	return stdout.String(), nil
+}
+
+// goListFlags returns the `go list` flags that match bctx's build configuration.
+func goListFlags(bctx build.Context) []string {
+	return []string{
+		"-e",
+		"-compiler=" + bctx.Compiler,
+		"-tags=" + strings.Join(bctx.BuildTags, ","),
+		"-installsuffix=" + bctx.InstallSuffix,
+	}
 }
 
 // applyPreloadTweaks makes several package-specific adjustments to package importing.
@@ -279,18 +289,13 @@ func (sc simpleCtx) isStd(importPath, srcDir string) bool {
 		return false
 	}
 
-	cacheKey := importPath
-	if cachedValue, ok := sc.stdPkgCache.Load(cacheKey); ok {
-		return cachedValue.(bool)
+	if goroot, ok := sc.pkgs.cachedStd(importPath); ok {
+		return goroot
 	}
-
-	pkg, err := sc.bctx.Import(importPath, srcDir, build.FindOnly)
-	if err != nil {
-		sc.stdPkgCache.Store(cacheKey, false)
-		return false
-	}
-	sc.stdPkgCache.Store(cacheKey, pkg.Goroot)
-	return pkg.Goroot
+	pkg, err := sc.pkgs.importPackage(sc.bctx, importPath, srcDir, build.FindOnly)
+	goroot := err == nil && pkg.Goroot
+	sc.pkgs.noteStd(importPath, goroot)
+	return goroot
 }
 
 // isGopherJSImportPath reports whether importPath is one of the special
@@ -351,7 +356,7 @@ func gopherjsCtx(e Env) *simpleCtx {
 // or Go Modules.
 func goCtx(e Env) *simpleCtx {
 	gc := simpleCtx{
-		stdPkgCache: &sync.Map{},
+		pkgs: newPkgCache(),
 		bctx: build.Context{
 			GOROOT:        e.GOROOT,
 			GOPATH:        e.GOPATH,

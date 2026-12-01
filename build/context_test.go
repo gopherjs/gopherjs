@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -108,16 +107,14 @@ func TestChainedCtx(t *testing.T) {
 				"primaryonly": {"po.go": "package primaryonly"},
 				"both":        {"both.go": "package both"},
 			}),
-			isVirtual:   false,
-			stdPkgCache: &sync.Map{},
+			isVirtual: false,
 		},
 		secondary: simpleCtx{
 			bctx: *buildutil.FakeContext(map[string]map[string]string{
 				"both":          {"both_secondary.go": "package both"},
 				"secondaryonly": {"so.go": "package secondaryonly"},
 			}),
-			isVirtual:   true,
-			stdPkgCache: &sync.Map{},
+			isVirtual: true,
 		},
 	}
 

@@ -40,6 +40,36 @@ func TestArrayPointer(t *testing.T) {
 		}
 	})
 
+	t.Run("convert-named-pointer", func(t *testing.T) {
+		type ptr *[1]int
+		var p *[1]int
+		if ptr(p) != nil {
+			t.Error("converting a nil array pointer to a named pointer lost nil")
+		}
+		var q ptr
+		if (*[1]int)(q) != nil {
+			t.Error("converting a nil named pointer to an array pointer lost nil")
+		}
+
+		var named ptr = p
+		var unnamed *[1]int = q
+		if named != nil || unnamed != nil {
+			t.Error("assigning a nil array pointer lost nil")
+		}
+
+		a := [1]int{1}
+		calls := 0
+		next := func() *[1]int {
+			calls++
+			return &a
+		}
+		q = ptr(next())
+		q[0] = 2
+		if calls != 1 || a[0] != 2 || (*[1]int)(q) != &a {
+			t.Errorf("conversion did not preserve the pointer: calls=%d, array=%v", calls, a)
+		}
+	})
+
 	t.Run("pointer-dereference", func(t *testing.T) {
 		a1 := [1]int{42}
 		aPtr := &a1

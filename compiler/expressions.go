@@ -1317,8 +1317,7 @@ func (fc *funcContext) translateConversion(expr ast.Expr, desiredType types.Type
 			if _, ok := exprType.Underlying().(*types.Slice); ok {
 				return fc.formatExpr("$sliceToGoArray(%e, %s)", expr, fc.typeName(desiredType))
 			}
-			// TODO(nevkontakte): Is this just for aliased types (e.g. `type a [4]byte`)?
-			return fc.translateExpr(expr)
+			return fc.translateImplicitConversion(expr, desiredType)
 		case *types.Struct: // (*StructT)(expr) — converting expr to a pointer to a struct.
 			if fc.pkgCtx.Pkg.Path() == "syscall" && types.Identical(exprType, types.Typ[types.UnsafePointer]) {
 				// Special case: converting an unsafe pointer to a byte array into a
@@ -1403,6 +1402,12 @@ func (fc *funcContext) translateImplicitConversion(expr ast.Expr, desiredType ty
 		}
 
 	case *types.Pointer:
+		if _, isArray := dt.Elem().Underlying().(*types.Array); isArray {
+			if _, isPtr := exprType.Underlying().(*types.Pointer); isPtr {
+				// Non-nil pointers share the array; nil is specific to each pointer type.
+				return fc.formatParenExpr("%1e === %2s.nil ? %3s.nil : %1e", expr, fc.typeName(exprType), fc.typeName(desiredType))
+			}
+		}
 		// Implicit conversion between named pointer-to-struct types or between
 		// one named pointer-to-struct type and an unnamed pointer-to-struct type
 		// needs the same proxy/unwrap that explicit conversions get so that

@@ -1335,7 +1335,7 @@ func (fc *funcContext) translateConversion(expr ast.Expr, desiredType types.Type
 			//
 			// TODO(nevkontakte): Should this only apply when exprType is a pointer to a
 			// struct as well?
-			return fc.formatExpr("$pointerOfStructConversion(%e, %s)", expr, fc.typeName(desiredType))
+			return fc.formatExpr("$convertPointerType(%e, %s)", expr, fc.typeName(desiredType))
 		}
 
 		if types.Identical(exprType, types.Typ[types.UnsafePointer]) {
@@ -1344,10 +1344,11 @@ func (fc *funcContext) translateConversion(expr ast.Expr, desiredType types.Type
 			// Possibly related to https://github.com/gopherjs/gopherjs/issues/1001.
 			break // Fall through to fc.translateImplicitConversionWithCloning() below.
 		}
-		// Handle remaining cases, for example:
-		// type iPtr *int; var c int = 42; println((iPtr)(&c));
-		// TODO(nevkontakte): Are there any other cases that fall into this case?
 		exprTypeElem := exprType.Underlying().(*types.Pointer).Elem()
+		if types.Identical(exprTypeElem, t.Elem()) {
+			return fc.translateImplicitConversion(expr, desiredType)
+		}
+		// Different element types require a conversion on each read and write.
 		ptrVar := fc.newLocalVariable("_ptr")
 		getterConv := fc.translateConversion(fc.setType(&ast.StarExpr{X: fc.newIdent(ptrVar, exprType)}, exprTypeElem), t.Elem())
 		setterConv := fc.translateConversion(fc.newIdent("$v", t.Elem()), exprTypeElem)
@@ -1408,10 +1409,13 @@ func (fc *funcContext) translateImplicitConversion(expr ast.Expr, desiredType ty
 		// needs the same proxy/unwrap that explicit conversions get so that
 		// the JS object has the methods for the type assigned to it and
 		// not just the JS prototype. See tests/testdata/proxyMethod/main.go
-		if _, isStruct := dt.Elem().Underlying().(*types.Struct); isStruct {
-			if sPtr, ok := exprType.Underlying().(*types.Pointer); ok && types.Identical(sPtr.Elem(), dt.Elem()) {
-				return fc.formatExpr("$pointerOfStructConversion(%e, %s)", expr, fc.typeName(desiredType))
-			}
+		// Other pointers also need the destination type for interface assertions.
+		// Array pointers use the array itself instead of a pointer wrapper.
+		if _, isArray := dt.Elem().Underlying().(*types.Array); isArray {
+			break
+		}
+		if sPtr, ok := exprType.Underlying().(*types.Pointer); ok && types.Identical(sPtr.Elem(), dt.Elem()) {
+			return fc.formatExpr("$convertPointerType(%e, %s)", expr, fc.typeName(desiredType))
 		}
 	}
 

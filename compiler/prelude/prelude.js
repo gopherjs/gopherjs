@@ -506,16 +506,28 @@ var $clone = (src, type) => {
     return clone;
 };
 
-var $pointerOfStructConversion = (obj, type) => {
+// A *js.Object can have any string key, so use a private symbol on proxies.
+var $pointerSource = Symbol("pointerSource");
+var $originalPointer = obj => obj[$pointerSource] || obj;
+
+// Reuse one pointer per type so repeated conversions compare equal.
+var $convertPointerType = (obj, type) => {
     if (obj === (obj.constructor && obj.constructor.nil)) {
         return type.nil;
     }
-    if (obj.$proxies === undefined) {
-        obj.$proxies = {};
-        obj.$proxies[obj.constructor.id] = obj;
+    obj = $originalPointer(obj);
+    if (obj.constructor === type) {
+        return obj;
     }
-    var proxy = obj.$proxies[type.id];
-    if (proxy === undefined) {
+    // Cache by address without holding on to otherwise unused pointers.
+    if (type.$proxies === undefined) {
+        type.$proxies = new WeakMap();
+    }
+    var proxy = type.$proxies.get(obj);
+    if (proxy !== undefined) {
+        return proxy;
+    }
+    if (type.elem.kind === $kindStruct) {
         var properties = {};
         for (var i = 0; i < type.elem.fields.length; i++) {
             (fieldProp => {
@@ -527,9 +539,11 @@ var $pointerOfStructConversion = (obj, type) => {
         }
         proxy = Object.create(type.prototype, properties);
         proxy.$val = proxy;
-        obj.$proxies[type.id] = proxy;
-        proxy.$proxies = obj.$proxies;
+    } else {
+        proxy = new type(obj.$get, obj.$set, obj.$target, obj.$index);
     }
+    proxy[$pointerSource] = obj;
+    type.$proxies.set(obj, proxy);
     return proxy;
 };
 
@@ -675,7 +689,7 @@ var $unsafeMethodToFunction = (typ, name, isPtr) => {
             if (r.constructor != ptrType) {
                 switch (typ.kind) {
                     case $kindStruct:
-                        r = $pointerOfStructConversion(r, ptrType);
+                        r = $convertPointerType(r, ptrType);
                         break;
                     case $kindArray:
                         r = new ptrType(r);

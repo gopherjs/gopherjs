@@ -74,6 +74,12 @@ we target specific STL versions, you must still use the correct STL for the vers
 of gopherjs that you have. See how to set `GOPHERJS_GOROOT` above for how to select
 the correct STL that gopherjs will use.
 
+#### gopherjs list
+
+Use `gopherjs list ./...` to print the import paths that match under GopherJS
+build constraints, one per line. With no arguments, it lists the current
+package. Pass `--tags` to enable additional build tags, as with `gopherjs test`.
+
 #### gopherjs run, gopherjs test
 
 If you want to use `gopherjs run` or `gopherjs test` to run the generated code locally, install Node.js 18 (or newer).

@@ -6,6 +6,7 @@
 package build
 
 import (
+	"bufio"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -1392,27 +1393,35 @@ func (s *Session) WriteCommandPackage(archive *compiler.Archive, pkgObj string) 
 	}
 	defer codeFile.Close()
 
-	sourceMapFilter := &sourcemapx.Filter{Writer: codeFile}
+	codeBuf := bufio.NewWriter(codeFile)
+	sourceMapFilter := &sourcemapx.Filter{Writer: codeBuf}
+	var mapFile *os.File
 	if s.options.CreateMapFile {
 		s.EnableMapping(sourceMapFilter, filepath.Base(pkgObj))
 
-		mapFile, err := os.Create(pkgObj + ".map")
+		mapFile, err = os.Create(pkgObj + ".map")
 		if err != nil {
 			return err
 		}
-
-		defer func() {
-			sourceMapFilter.WriteMappingTo(mapFile)
-			mapFile.Close()
-			fmt.Fprintf(codeFile, "//# sourceMappingURL=%s.map\n", filepath.Base(pkgObj))
-		}()
+		defer mapFile.Close()
 	}
 
 	deps, err := compiler.ImportDependencies(archive, s.ImportResolverFor(""))
 	if err != nil {
 		return err
 	}
-	return compiler.WriteProgramCode(deps, sourceMapFilter, s.GoRelease(), s.TestBinary())
+	if err := compiler.WriteProgramCode(deps, sourceMapFilter, s.GoRelease(), s.TestBinary()); err != nil {
+		return err
+	}
+	if mapFile != nil {
+		if err := sourceMapFilter.WriteMappingTo(mapFile); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(codeBuf, "//# sourceMappingURL=%s.map\n", filepath.Base(pkgObj)); err != nil {
+			return err
+		}
+	}
+	return codeBuf.Flush()
 }
 
 // WaitForChange watches file system events and returns if either when one of

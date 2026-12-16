@@ -9,6 +9,8 @@ if (typeof window !== "undefined") { /* web page */
 } else if (typeof global !== "undefined") { /* Node.js */
     $global = global;
     $global.require = require;
+} else if (typeof globalThis !== "undefined") { /* e.g. QuickJS modules */
+    $global = globalThis;
 } else { /* others (e.g. Nashorn) */
     $global = this;
 }

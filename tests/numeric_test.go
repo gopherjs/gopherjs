@@ -441,3 +441,40 @@ func Benchmark_Native_MathBits(b *testing.B) {
 		})
 	}
 }
+
+func TestMathTrunc(t *testing.T) {
+	tests := []struct {
+		in   float64
+		want float64
+	}{
+		{0, 0},
+		{math.Copysign(0, -1), math.Copysign(0, -1)},
+		{0.5, 0},
+		{-0.5, math.Copysign(0, -1)},
+		{1.9, 1},
+		{-1.9, -1},
+		{float64(1 << 31), float64(1 << 31)},
+		{-float64(1 << 31), -float64(1 << 31)},
+		{float64(1<<31) + 0.75, float64(1 << 31)},
+		{-float64(1<<31) - 0.75, -float64(1 << 31)},
+		{float64(1 << 40), float64(1 << 40)},
+		{-float64(1 << 40), -float64(1 << 40)},
+		{float64(1<<40) + 0.25, float64(1 << 40)},
+		{-float64(1<<40) - 0.25, -float64(1 << 40)},
+		{float64(1<<52) + 0.5, float64(1 << 52)},
+		{-float64(1<<52) - 0.5, -float64(1 << 52)},
+		{math.MaxFloat64, math.MaxFloat64},
+		{-math.MaxFloat64, -math.MaxFloat64},
+		{math.Inf(1), math.Inf(1)},
+		{math.Inf(-1), math.Inf(-1)},
+	}
+	for _, tc := range tests {
+		got := math.Trunc(tc.in)
+		if math.Float64bits(got) != math.Float64bits(tc.want) {
+			t.Errorf("math.Trunc(%v): got %v (bits %#x), want %v (bits %#x)", tc.in, got, math.Float64bits(got), tc.want, math.Float64bits(tc.want))
+		}
+	}
+	if got := math.Trunc(math.NaN()); !math.IsNaN(got) {
+		t.Errorf("math.Trunc(NaN): got %v, want NaN", got)
+	}
+}

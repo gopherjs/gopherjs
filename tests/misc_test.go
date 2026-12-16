@@ -561,6 +561,46 @@ func TestTrivialSwitch(t *testing.T) {
 	t.Fail() //nolint:govet // unreachable code intentional for test
 }
 
+func tupleCallee(order *string) func(string, string) {
+	*order += "f"
+	return func(x, y string) {
+		*order += x + y
+	}
+}
+
+type tupleReceiver struct {
+	call func(string, string)
+}
+
+func (r tupleReceiver) method(a, b string) { r.call(a, b) }
+
+func TestTupleArgumentOrder(t *testing.T) {
+	var order string
+	pair := func() (string, string) {
+		order += "g"
+		return "a", "b"
+	}
+	check := func(want string) {
+		t.Helper()
+		if order != want {
+			t.Errorf("call order = %q, want %q", order, want)
+		}
+		order = ""
+	}
+
+	tupleCallee(&order)(pair())
+	check("fgab")
+	tupleReceiver{tupleCallee(&order)}.method(pair())
+	check("fgab")
+	tupleReceiver{tupleCallee(&order)}.call(pair())
+	check("fgab")
+	func() {
+		defer tupleCallee(&order)(pair())
+		order += "d"
+	}()
+	check("fgdab")
+}
+
 func TestTupleFnReturnImplicitCast(t *testing.T) {
 	var ycalled int = 0
 	x := func(fn func() (int, error)) (any, error) {

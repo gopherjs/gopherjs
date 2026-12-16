@@ -184,6 +184,53 @@ func TestCopyBuiltin(t *testing.T) {
 	}
 }
 
+// Regression test for https://github.com/gopherjs/gopherjs/issues/1240.
+func TestNamedPointerInStructLiteral(t *testing.T) {
+	type strPtr *string
+	type pair struct {
+		plain *string
+		named strPtr
+	}
+
+	s := "before"
+	addr := reflect.ValueOf(&s).Pointer()
+	v := pair{plain: &s, named: &s}
+	if got, want := reflect.TypeOf(v.named), reflect.TypeOf(strPtr(nil)); got != want {
+		t.Errorf("named field has type %v, want %v", got, want)
+	}
+	if v.named != v.plain || v.named != strPtr(&s) {
+		t.Error("conversion changed pointer identity")
+	}
+	if reflect.ValueOf(v.named).Pointer() != addr || reflect.ValueOf(v.plain).Pointer() != addr {
+		t.Error("conversion changed the address reported by reflect")
+	}
+	*v.named = "after"
+	if *v.plain != "after" {
+		t.Error("write through named pointer did not update the original")
+	}
+
+	var plain *string
+	var named strPtr
+	p := pair{named, plain}
+	if p.named != nil || p.plain != nil {
+		t.Error("conversion of a typed nil produced a non-nil pointer")
+	}
+}
+
+func TestNamedPointerMethodSet(t *testing.T) {
+	type intPtr *Int
+	type byPtr interface{ ValueByPtr() int }
+
+	n := Int(42)
+	v := struct{ p intPtr }{&n}
+	if _, ok := any(v.p).(byPtr); ok {
+		t.Error("intPtr unexpectedly has the methods of *Int")
+	}
+	if _, ok := any((*Int)(v.p)).(byPtr); !ok {
+		t.Error("converting back to *Int lost its methods")
+	}
+}
+
 func TestPointerOfStructConversion(t *testing.T) {
 	type A struct {
 		Value int

@@ -71,7 +71,7 @@ func Test_MethodSet_Seen(t *testing.T) {
 }
 
 // THis is similar to `Test_AssertType_ImplementedBy` and `Test_MethodSet_Seen`
-// except is for the `$proxies` key in `$pointerOfStructConversion`. This is
+// except is for the `$proxies` key in `$convertPointerType`. This is
 // not directly related to shadowing but was found when the issues for the
 // prior two tests were found.
 func Test_PointerOfStructConversion_Proxies(t *testing.T) {

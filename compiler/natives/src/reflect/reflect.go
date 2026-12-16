@@ -1298,6 +1298,10 @@ func (v Value) Pointer() uintptr {
 		if v.IsNil() {
 			return 0
 		}
+		if k == Ptr {
+			// A pointer conversion changes the wrapper, but the address stays the same.
+			return js.Global.Call("$originalPointer", v.object()).Unsafe()
+		}
 		return v.object().Unsafe()
 	case Func:
 		if v.IsNil() {

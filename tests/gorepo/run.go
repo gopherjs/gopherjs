@@ -58,7 +58,6 @@ var knownFails = map[string]failReason{
 	"fixedbugs/bug433.go":     {desc: "Error: [object Object]"},
 	"fixedbugs/issue11656.go": {desc: "Error: Native function not implemented: runtime/debug.setPanicOnFault"},
 	"fixedbugs/issue4085b.go": {desc: "Error: got panic JavaScript error: Invalid typed array length, want len out of range"},
-	"fixedbugs/issue4316.go":  {desc: "Error: runtime error: invalid memory address or nil pointer dereference"},
 	"fixedbugs/issue4562.go":  {desc: "Error: cannot find issue4562.go on stack"},
 	"fixedbugs/issue4620.go":  {desc: "map[0:1 1:2], Error: m[i] != 2"},
 	"fixedbugs/issue5856.go":  {category: requiresSourceMapSupport},

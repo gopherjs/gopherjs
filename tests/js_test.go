@@ -414,6 +414,20 @@ func TestEquality(t *testing.T) {
 	}
 }
 
+func TestNamedPointerJSObjectIdentity(t *testing.T) {
+	type ref *js.Object
+	obj := js.Global.Get("Object")
+	a, b, shared := obj.New(), obj.New(), obj.New()
+	// User properties must not be mistaken for pointer conversion state.
+	for _, key := range []string{"$proxies", "$original"} {
+		a.Set(key, shared)
+		b.Set(key, shared)
+	}
+	if ref(a) == ref(b) || ref(a) != ref(a) {
+		t.Error("pointer conversion changed object identity")
+	}
+}
+
 func TestUndefinedEquality(t *testing.T) {
 	var ui any = js.Undefined
 	if ui != js.Undefined {

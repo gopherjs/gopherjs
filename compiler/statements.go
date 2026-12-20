@@ -725,6 +725,25 @@ func (fc *funcContext) translateAssign(lhs, rhs ast.Expr, define bool) string {
 		return fmt.Sprintf("%s = %s;", fc.translateExpr(lhs), rhsExpr) // skip $copy
 	}
 
+	var selectorTarget string
+	if l, ok := lhs.(*ast.SelectorExpr); ok {
+		if sel, ok := fc.selectionOf(l); ok {
+			fields, jsTag := fc.translateSelection(sel, l.Pos())
+			selectorTarget = fc.formatExpr("%e.%s", l.X, strings.Join(fields, ".")).String()
+			if jsTag != "" {
+				// Write to the JavaScript property, not to an internalized copy.
+				switch lhsType.Underlying().(type) {
+				case *types.Array, *types.Struct:
+					rhsExpr = fc.formatExpr("$clone(%s, %s)", rhsExpr, fc.typeName(lhsType))
+				}
+				return fmt.Sprintf("%s%s = %s;", selectorTarget, formatJSStructTagVal(jsTag), fc.externalize(rhsExpr.String(), sel.Type()))
+			}
+		} else {
+			// Qualified identifier.
+			selectorTarget = fc.objectName(fc.pkgCtx.Uses[l.Sel])
+		}
+	}
+
 	isReflectValue := false
 	if named, ok := lhsType.(*types.Named); ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "reflect" && named.Obj().Name() == "Value" {
 		isReflectValue = true
@@ -732,10 +751,14 @@ func (fc *funcContext) translateAssign(lhs, rhs ast.Expr, define bool) string {
 	if !isReflectValue { // this is a performance hack, but it is safe since reflect.Value has no exported fields and the reflect package does not violate this assumption
 		switch lhsType.Underlying().(type) {
 		case *types.Array, *types.Struct:
-			if define {
-				return fmt.Sprintf("%s = $clone(%s, %s);", fc.translateExpr(lhs), rhsExpr, fc.typeName(lhsType))
+			target := selectorTarget
+			if target == "" {
+				target = fc.translateExpr(lhs).String()
 			}
-			return fmt.Sprintf("%s.copy(%s, %s);", fc.typeName(lhsType), fc.translateExpr(lhs), rhsExpr)
+			if define {
+				return fmt.Sprintf("%s = $clone(%s, %s);", target, rhsExpr, fc.typeName(lhsType))
+			}
+			return fmt.Sprintf("%s.copy(%s, %s);", fc.typeName(lhsType), target, rhsExpr)
 		}
 	}
 
@@ -743,16 +766,7 @@ func (fc *funcContext) translateAssign(lhs, rhs ast.Expr, define bool) string {
 	case *ast.Ident:
 		return fmt.Sprintf("%s = %s;", fc.objectName(fc.pkgCtx.ObjectOf(l)), rhsExpr)
 	case *ast.SelectorExpr:
-		sel, ok := fc.selectionOf(l)
-		if !ok {
-			// qualified identifier
-			return fmt.Sprintf("%s = %s;", fc.objectName(fc.pkgCtx.Uses[l.Sel]), rhsExpr)
-		}
-		fields, jsTag := fc.translateSelection(sel, l.Pos())
-		if jsTag != "" {
-			return fmt.Sprintf("%s.%s%s = %s;", fc.translateExpr(l.X), strings.Join(fields, "."), formatJSStructTagVal(jsTag), fc.externalize(rhsExpr.String(), sel.Type()))
-		}
-		return fmt.Sprintf("%s.%s = %s;", fc.translateExpr(l.X), strings.Join(fields, "."), rhsExpr)
+		return fmt.Sprintf("%s = %s;", selectorTarget, rhsExpr)
 	case *ast.StarExpr:
 		return fmt.Sprintf("%s.$set(%s);", fc.translateExpr(l.X), rhsExpr)
 	case *ast.IndexExpr:

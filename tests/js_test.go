@@ -830,6 +830,19 @@ func TestExternalize(t *testing.T) {
 	}
 }
 
+func TestAssignArrayJSTag(t *testing.T) {
+	b := struct {
+		*js.Object
+		V [3]int `js:"V"`
+	}{Object: js.Global.Get("Object").New()}
+	src := [3]int{4, 5, 6}
+	b.V = src
+	src[0] = 10
+	if got, want := b.V, [3]int{4, 5, 6}; got != want {
+		t.Errorf("b.V = %v, want %v", got, want)
+	}
+}
+
 func TestInternalizeSlice(t *testing.T) {
 	tests := []struct {
 		name string

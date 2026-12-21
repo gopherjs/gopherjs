@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+
+	"github.com/gopherjs/gopherjs/compiler/astutil"
 )
 
 func EscapingObjects(n ast.Node, info *types.Info) []*types.Var {
@@ -33,6 +35,10 @@ func (v *escapeAnalysis) Visit(node ast.Node) (w ast.Visitor) {
 			if _, ok := n.X.(*ast.Ident); ok {
 				return &escapingObjectCollector{v}
 			}
+		}
+	case *ast.SelectorExpr:
+		if implicitAddrOf(n, v.info) != nil {
+			return &escapingObjectCollector{v}
 		}
 	case *ast.FuncLit:
 		v.bottomScopes[v.info.Scopes[n.Type]] = true
@@ -67,4 +73,30 @@ func (v *escapingObjectCollector) Visit(node ast.Node) (w ast.Visitor) {
 		}
 	}
 	return v
+}
+
+// implicitAddrOf returns the variable whose address is taken by selecting a
+// method with a pointer receiver, or nil if there is no such variable.
+//
+// For an addressable variable x, both the call x.M() and the method value x.M
+// are shorthand for (&x).M. Structs and arrays are ignored, because the compiler
+// uses their JS objects as pointers directly. That includes methods promoted
+// from an embedded field, which take the address of the field instead of x.
+func implicitAddrOf(e *ast.SelectorExpr, info *types.Info) *types.Var {
+	sel := info.Selections[e]
+	if sel == nil || sel.Kind() != types.MethodVal {
+		return nil
+	}
+	recv := sel.Obj().Type().(*types.Signature).Recv()
+	if _, ok := recv.Type().(*types.Pointer); !ok {
+		return nil
+	}
+	switch sel.Recv().Underlying().(type) {
+	case *types.Pointer, *types.Struct, *types.Array:
+		return nil
+	}
+	if id, ok := astutil.RemoveParens(e.X).(*ast.Ident); ok {
+		return info.Uses[id].(*types.Var)
+	}
+	return nil
 }

@@ -85,7 +85,26 @@ func (s *Sources) getFileName(file *ast.File) string {
 func (s *Sources) Simplify() {
 	for i, file := range s.Files {
 		s.Files[i] = astrewrite.Simplify(file, s.baseInfo, false)
+		restoreLoopBodyScopes(s.Files[i], s.baseInfo)
 	}
+}
+
+// restoreLoopBodyScopes records the scope of each for loop body that has none.
+//
+// astrewrite.Simplify replaces a range over a channel with a for loop. It keeps
+// the scope of the range statement but not the scope of its body, which escape
+// analysis needs to give each iteration its own copy of the captured variables.
+func restoreLoopBodyScopes(file *ast.File, info *types.Info) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		loop, ok := n.(*ast.ForStmt)
+		if !ok || info.Scopes[loop.Body] != nil {
+			return true
+		}
+		if scope := info.Scopes[loop]; scope != nil {
+			info.Scopes[loop.Body] = scope.Innermost(loop.Body.Lbrace)
+		}
+		return true
+	})
 }
 
 // TypeCheck the sources. Returns information about declared package types and

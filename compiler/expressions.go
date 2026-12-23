@@ -1032,13 +1032,17 @@ func (fc *funcContext) translateBuiltin(name string, sig *types.Signature, args 
 			return fc.formatExpr("%e.length", args[0])
 		case *types.Slice:
 			return fc.formatExpr("%e.$length", args[0])
+		case *types.Array:
+			// The length is usually a constant, but not if the argument contains a
+			// function call or a channel receive, or if its type is a type parameter.
+			// In those cases the argument must still be evaluated.
+			return fc.formatExpr("(%e, %d)", args[0], argType.Len())
 		case *types.Pointer:
-			return fc.formatExpr("(%e, %d)", args[0], argType.Elem().(*types.Array).Len())
+			return fc.formatExpr("(%e, %d)", args[0], argType.Elem().Underlying().(*types.Array).Len())
 		case *types.Map:
 			return fc.formatExpr("(%e ? %e.size : 0)", args[0], args[0])
 		case *types.Chan:
 			return fc.formatExpr("%e.$buffer.length", args[0])
-		// length of array is constant
 		default:
 			panic(fmt.Sprintf("Unhandled len type: %T\n", argType))
 		}
@@ -1046,9 +1050,11 @@ func (fc *funcContext) translateBuiltin(name string, sig *types.Signature, args 
 		switch argType := fc.typeOf(args[0]).Underlying().(type) {
 		case *types.Slice, *types.Chan:
 			return fc.formatExpr("%e.$capacity", args[0])
+		case *types.Array:
+			// Same as for len() above, the argument must still be evaluated.
+			return fc.formatExpr("(%e, %d)", args[0], argType.Len())
 		case *types.Pointer:
-			return fc.formatExpr("(%e, %d)", args[0], argType.Elem().(*types.Array).Len())
-		// capacity of array is constant
+			return fc.formatExpr("(%e, %d)", args[0], argType.Elem().Underlying().(*types.Array).Len())
 		default:
 			panic(fmt.Sprintf("Unhandled cap type: %T\n", argType))
 		}

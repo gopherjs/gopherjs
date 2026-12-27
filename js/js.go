@@ -22,6 +22,9 @@
 //	| -                     | instanceof Node       | *js.Object              |
 //	| maps, structs         | instanceof Object     | map[string]any          |
 //
+// An untyped nil and a nil interface value both become null when passed to JavaScript.
+// To pass undefined, use js.Undefined.
+//
 // Additionally, for a struct containing a *js.Object field, only the content of the field will be passed to JavaScript and vice versa.
 package js
 

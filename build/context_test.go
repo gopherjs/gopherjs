@@ -98,6 +98,59 @@ func TestSimpleCtx(t *testing.T) {
 	})
 }
 
+func TestImportIncJSBuildConstraints(t *testing.T) {
+	files := map[string]string{
+		"p.go":            "package p",
+		"debug.inc.js":    "//go:build debug && js && ecmascript\n\n/debug/.test(input);",
+		"legacy.inc.js":   "// +build debug\n// +build go1.21\n\nlegacy();",
+		"release.inc.js":  "//go:build !debug\n\nrelease();",
+		"future.inc.js":   "//go:build go1.22\n\nfuture();",
+		"wasm.inc.js":     "//go:build wasm\n\nwasm();",
+		"plain.inc.js":    "plain();\n//go:build ignore\n",
+		".hidden.inc.js":  "//go:build (",
+		"_ignored.inc.js": "//go:build (",
+	}
+	ctx := simpleCtx{bctx: *buildutil.FakeContext(map[string]map[string]string{
+		"example.org/p": files,
+		"p":             files,
+	})}
+	ctx.bctx.GOOS, ctx.bctx.GOARCH = "js", "ecmascript"
+	ctx.bctx.ReleaseTags = []string{"go1.21"}
+
+	for _, tt := range []struct {
+		pkg  string
+		tags []string
+		want []string
+	}{
+		{"example.org/p", nil, []string{"plain.inc.js", "release.inc.js"}},
+		{"example.org/p", []string{"debug"}, []string{"debug.inc.js", "legacy.inc.js", "plain.inc.js"}},
+		// Standard library packages use js/wasm, including their .inc.js files.
+		{"p", nil, []string{"plain.inc.js", "release.inc.js", "wasm.inc.js"}},
+	} {
+		ctx.bctx.BuildTags = tt.tags
+		pkg, err := ctx.Import(tt.pkg, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range pkg.JSFiles {
+			got = append(got, filepath.Base(f.Path))
+		}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("Import(%q) with tags %v (-want +got):\n%s", tt.pkg, tt.tags, diff)
+		}
+	}
+}
+
+func TestImportInvalidIncJSBuildConstraint(t *testing.T) {
+	ctx := simpleCtx{bctx: *buildutil.FakeContext(map[string]map[string]string{
+		"p": {"p.go": "package p", "bad.inc.js": "//go:build debug &&\n\nrun();"},
+	})}
+	if _, err := ctx.Import("p", "", 0); err == nil || !strings.Contains(err.Error(), "bad.inc.js") {
+		t.Errorf("expected an error naming bad.inc.js, got %v", err)
+	}
+}
+
 func TestChainedCtx(t *testing.T) {
 	// Construct a chained context of two fake contexts so that we could verify
 	// fallback behavior.

@@ -394,6 +394,31 @@ func TestEscapeAnalysisOnForLoopVariableScope(t *testing.T) {
 	}
 }
 
+// Parentheses around the variable must not hide its address from escape
+// analysis (https://github.com/gopherjs/gopherjs/issues/1491).
+func TestParenthesizedAddressInLoop(t *testing.T) {
+	var ptrs []*int
+	for i := 0; i < 3; i++ {
+		v := i
+		ptrs = append(ptrs, &(v))
+	}
+	for i, p := range ptrs {
+		if *p != i {
+			t.Errorf("*ptrs[%d] = %d, want %d", i, *p, i)
+		}
+	}
+}
+
+func TestParenthesizedAddressAcrossBlockingCall(t *testing.T) {
+	x := 1
+	p := &(x)
+	time.Sleep(0)
+	x = 42
+	if *p != x {
+		t.Errorf("*p = %d, want %d", *p, x)
+	}
+}
+
 func TestGoStmtWithStructArg(t *testing.T) {
 	type S struct {
 		i int

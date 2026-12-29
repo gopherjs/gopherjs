@@ -1,6 +1,7 @@
 package incjs
 
 import (
+	"bytes"
 	"fmt"
 	"go/build"
 	"io"
@@ -21,8 +22,7 @@ type File struct {
 	Content []byte
 }
 
-// FromDir finds and loads any *.inc.js packages in the build context
-// directory.
+// FromDir loads the *.inc.js files in dir whose build constraints match bctx.
 func FromDir(bctx *build.Context, dir string) ([]File, error) {
 	files, err := buildutil.ReadDir(bctx, dir)
 	if err != nil {
@@ -65,11 +65,33 @@ func fromFileInfo(bctx *build.Context, dir string, file os.FileInfo) (*File, err
 		return nil, fmt.Errorf("failed to read %s from %v: %w", path, bctx, err)
 	}
 
+	match, err := matchesBuildTags(*bctx, content)
+	if err != nil {
+		return nil, fmt.Errorf("build constraints for %s: %w", path, err)
+	}
+	if !match {
+		return nil, nil
+	}
+
 	return &File{
 		Path:    path,
 		ModTime: file.ModTime(),
 		Content: content,
-	}, err
+	}, nil
+}
+
+func matchesBuildTags(ctx build.Context, content []byte) (bool, error) {
+	// Avoid passing large, untagged JavaScript libraries through go/build.
+	if !bytes.Contains(content, []byte("//go:build")) && !bytes.Contains(content, []byte("+build")) {
+		return true, nil
+	}
+
+	// MatchFile ignores .js files. Give it the original contents under a
+	// neutral name so only the build constraints affect file selection.
+	ctx.OpenFile = func(string) (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(content)), nil
+	}
+	return ctx.MatchFile("", "constraints.go")
 }
 
 func FromFilename(filename string) (*File, error) {

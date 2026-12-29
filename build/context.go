@@ -93,7 +93,7 @@ func (sc simpleCtx) Import(importPath string, srcDir string, mode build.ImportMo
 	if err != nil {
 		return nil, err
 	}
-	jsFiles, err := incjs.FromDir(&sc.bctx, pkg.Dir)
+	jsFiles, err := incjs.FromDir(&bctx, pkg.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to enumerate %s files in %s: %w", incjs.Ext, pkg.Dir, err)
 	}

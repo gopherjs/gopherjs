@@ -104,7 +104,7 @@ func TestImportIncJSBuildConstraints(t *testing.T) {
 		"debug.inc.js":    "//go:build debug && js && ecmascript\n\n/debug/.test(input);",
 		"legacy.inc.js":   "// +build debug\n// +build go1.21\n\nlegacy();",
 		"release.inc.js":  "//go:build !debug\n\nrelease();",
-		"future.inc.js":   "//go:build go1.22\n\nfuture();",
+		"future.inc.js":   "//go:build go1.999\n\nfuture();",
 		"wasm.inc.js":     "//go:build wasm\n\nwasm();",
 		"plain.inc.js":    "plain();\n//go:build ignore\n",
 		".hidden.inc.js":  "//go:build (",

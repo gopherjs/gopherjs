@@ -189,9 +189,15 @@ func (fc *funcContext) translateStmt(stmt ast.Stmt, label *types.Label) {
 
 	case *ast.RangeStmt:
 		refVar := fc.newLocalVariable("_ref")
-		fc.Printf("%s = %s;", refVar, fc.translateExpr(s.X))
+		rangeType := fc.typeOf(s.X)
+		// A range over an array reads the original values even if the loop mutates the array.
+		if _, isArray := rangeType.Underlying().(*types.Array); isArray && !isBlank(s.Value) {
+			fc.Printf("%s = %s;", refVar, fc.translateImplicitConversionWithCloning(s.X, rangeType))
+		} else {
+			fc.Printf("%s = %s;", refVar, fc.translateExpr(s.X))
+		}
 
-		switch t := fc.typeOf(s.X).Underlying().(type) {
+		switch t := rangeType.Underlying().(type) {
 		case *types.Basic:
 			iVar := fc.newLocalVariable("_i")
 			fc.Printf("%s = 0;", iVar)

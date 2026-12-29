@@ -22,7 +22,7 @@ type File struct {
 	Content []byte
 }
 
-// FromDir loads the *.inc.js files in dir whose build constraints match bctx.
+// FromDir loads the *.inc.js files in dir whose file names and build constraints match bctx.
 func FromDir(bctx *build.Context, dir string) ([]File, error) {
 	files, err := buildutil.ReadDir(bctx, dir)
 	if err != nil {
@@ -65,7 +65,7 @@ func fromFileInfo(bctx *build.Context, dir string, file os.FileInfo) (*File, err
 		return nil, fmt.Errorf("failed to read %s from %v: %w", path, bctx, err)
 	}
 
-	match, err := matchesBuildTags(*bctx, content)
+	match, err := matchesBuildConstraints(*bctx, file.Name(), content)
 	if err != nil {
 		return nil, fmt.Errorf("build constraints for %s: %w", path, err)
 	}
@@ -80,20 +80,20 @@ func fromFileInfo(bctx *build.Context, dir string, file os.FileInfo) (*File, err
 	}, nil
 }
 
-func matchesBuildTags(ctx build.Context, content []byte) (bool, error) {
+func matchesBuildConstraints(ctx build.Context, name string, content []byte) (bool, error) {
 	// Avoid passing large, untagged JavaScript libraries through go/build.
 	if !bytes.Contains(content, []byte("//go:build")) && !bytes.Contains(content, []byte("+build")) {
-		return true, nil
+		content = nil
 	}
 
-	// MatchFile ignores .js files. Give it a copy under a neutral name so only
-	// the build constraints affect file selection. Replace NUL bytes with
-	// spaces because go/build rejects them, though JavaScript allows them.
+	// MatchFile ignores .js files, so pass the content under a .go name.
+	// Replace NUL bytes with spaces because go/build rejects them, though
+	// JavaScript allows them.
 	source := bytes.ReplaceAll(content, []byte{0}, []byte{' '})
 	ctx.OpenFile = func(string) (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader(source)), nil
 	}
-	return ctx.MatchFile("", "constraints.go")
+	return ctx.MatchFile("", strings.TrimSuffix(name, ".js")+".go")
 }
 
 func FromFilename(filename string) (*File, error) {

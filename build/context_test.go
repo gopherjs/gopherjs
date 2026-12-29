@@ -169,6 +169,24 @@ func TestImportShouldIncludeIncJSFilesHoldingNULBytes(t *testing.T) {
 	}
 }
 
+func TestImportShouldIncludeOnlyIncJSFilesNamedForTheTarget(t *testing.T) {
+	ctx := simpleCtx{bctx: *buildutil.FakeContext(map[string]map[string]string{
+		"example.org/p": {"p.go": "package p", "app_js.inc.js": "js();", "app_windows.inc.js": "windows();", "app_linux.inc.js": "//go:build js\n\nlinux();"},
+	})}
+	ctx.bctx.GOOS, ctx.bctx.GOARCH = "js", "ecmascript"
+	pkg, err := ctx.Import("example.org/p", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range pkg.JSFiles {
+		got = append(got, filepath.Base(f.Path))
+	}
+	if diff := cmp.Diff([]string{"app_js.inc.js"}, got); diff != "" {
+		t.Errorf("should include only the .inc.js files whose filename suffix matches the build target (-want +got):\n%s", diff)
+	}
+}
+
 func TestChainedCtx(t *testing.T) {
 	// Construct a chained context of two fake contexts so that we could verify
 	// fallback behavior.

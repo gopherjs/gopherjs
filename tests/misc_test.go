@@ -742,6 +742,39 @@ func TestInterfaceConversionRuntimeError(t *testing.T) {
 	_ = e.(I)
 }
 
+type interfaceMethodImpl struct{}
+
+func (interfaceMethodImpl) Éclair()       {}
+func (interfaceMethodImpl) class() string { return "ok" }
+
+// https://github.com/gopherjs/gopherjs/issues/1485
+func TestUnicodeInterfaceMethod(t *testing.T) {
+	type I interface{ Éclair() }
+	type Embedded struct{ I }
+
+	if _, ok := any(interfaceMethodImpl{}).(I); !ok {
+		t.Error("type assertion failed for an interface with method Éclair")
+	}
+	for _, typ := range []reflect.Type{reflect.TypeOf((*I)(nil)).Elem(), reflect.TypeOf(Embedded{})} {
+		if got := typ.Method(0).Name; got != "Éclair" {
+			t.Errorf("%v.Method(0).Name = %q, want Éclair", typ, got)
+		}
+		if _, ok := typ.MethodByName("Éclair"); !ok {
+			t.Errorf("%v.MethodByName did not find Éclair", typ)
+		}
+	}
+}
+
+func TestEmbeddedInterfaceMethodWithReservedName(t *testing.T) {
+	type I interface{ class() string }
+	type Embedded struct{ I }
+
+	var i I = Embedded{interfaceMethodImpl{}}
+	if got := i.class(); got != "ok" {
+		t.Errorf("class() = %q, want ok", got)
+	}
+}
+
 func TestReflectMapIterationAndDelete(t *testing.T) {
 	m := map[string]int{
 		"one":   1,

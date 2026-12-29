@@ -86,10 +86,12 @@ func matchesBuildTags(ctx build.Context, content []byte) (bool, error) {
 		return true, nil
 	}
 
-	// MatchFile ignores .js files. Give it the original contents under a
-	// neutral name so only the build constraints affect file selection.
+	// MatchFile ignores .js files. Give it a copy under a neutral name so only
+	// the build constraints affect file selection. Replace NUL bytes with
+	// spaces because go/build rejects them, though JavaScript allows them.
+	source := bytes.ReplaceAll(content, []byte{0}, []byte{' '})
 	ctx.OpenFile = func(string) (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(content)), nil
+		return io.NopCloser(bytes.NewReader(source)), nil
 	}
 	return ctx.MatchFile("", "constraints.go")
 }

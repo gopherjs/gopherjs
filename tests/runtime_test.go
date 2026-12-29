@@ -64,6 +64,21 @@ func Test_parseCallFrame(t *testing.T) {
 			want:  callFrame{FuncName: "eval", File: "domain.js", Line: 440, Col: 12},
 		},
 		{
+			name:  "Node.js with @ in the source path",
+			input: "    at Object.main.main (/tmp/with@at/main.go:9:3)",
+			want:  callFrame{FuncName: "main.main", File: "/tmp/with@at/main.go", Line: 9, Col: 3},
+		},
+		{
+			name:  "Chrome file location only with @ in the URL",
+			input: "at https://example.com/@scope/app.js:31:225",
+			want:  callFrame{FuncName: "<none>", File: "https://example.com/@scope/app.js", Line: 31, Col: 225},
+		},
+		{
+			name:  "Firefox with @ in the source path",
+			input: "foo@/tmp/at home/with@at/bar.js:42:1",
+			want:  callFrame{FuncName: "foo", File: "/tmp/at home/with@at/bar.js", Line: 42, Col: 1},
+		},
+		{
 			name:  "Firefox 78.15.0esr Linux",
 			input: "getEvalResult@resource://devtools/server/actors/webconsole/eval-with-debugger.js:231:24",
 			want:  callFrame{FuncName: "getEvalResult", File: "resource://devtools/server/actors/webconsole/eval-with-debugger.js", Line: 231, Col: 24},

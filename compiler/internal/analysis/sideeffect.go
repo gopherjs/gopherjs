@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+
+	"github.com/gopherjs/gopherjs/compiler/astutil"
 )
 
 func HasSideEffect(n ast.Node, info *types.Info) bool {
@@ -22,8 +24,14 @@ func (v *hasSideEffectVisitor) Visit(node ast.Node) (w ast.Visitor) {
 		return nil
 	}
 	switch n := node.(type) {
+	case *ast.FuncLit:
+		return nil // Creating a function does not execute its body.
 	case *ast.CallExpr:
-		if _, isSig := v.info.TypeOf(n.Fun).(*types.Signature); isSig { // skip conversions
+		if v.info.Types[n].Value != nil {
+			return nil // Constant built-in call.
+		}
+		// A call through a named function type is still a call.
+		if !astutil.IsTypeExpr(n.Fun, v.info) {
 			v.hasSideEffect = true
 			return nil
 		}

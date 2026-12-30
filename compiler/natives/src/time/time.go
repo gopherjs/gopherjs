@@ -50,6 +50,11 @@ func startTimer(t *runtimeTimer) {
 		diff = 0
 	}
 	t.timeout = js.Global.Call("$setTimeout", js.InternalObject(func() {
+		// The host timeout can fire before the monotonic deadline.
+		if runtimeNano() < t.when {
+			startTimer(t)
+			return
+		}
 		t.active = false
 		if t.period != 0 {
 			t.when += t.period

@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -57,6 +58,12 @@ type Sources struct {
 	// GoLinknames is the set of Go linknames for this package.
 	// This is nil until set by ParseGoLinknames.
 	GoLinknames []linkname.GoLinkname
+
+	// typeCheckErr is the error returned by TypeCheck, if any, so that a failed
+	// package isn't checked again for each of its importers. While TypeCheck is
+	// running, it is the import cycle error to return if the package is reached
+	// again via its own imports.
+	typeCheckErr error
 }
 
 type Importer func(path, srcDir string) (*Sources, error)
@@ -96,11 +103,17 @@ func (s *Sources) Simplify() {
 // this will be a no-op.
 //
 // This must be called prior to simplify to get the types.Info used by simplify.
-func (s *Sources) TypeCheck(importer Importer, sizes types.Sizes, tContext *types.Context) error {
+func (s *Sources) TypeCheck(importer Importer, sizes types.Sizes, tContext *types.Context) (err error) {
 	if s.Package != nil && s.baseInfo != nil {
 		// type checking has already been done so return early.
 		return nil
 	}
+
+	if s.typeCheckErr != nil {
+		return s.typeCheckErr
+	}
+	s.typeCheckErr = fmt.Errorf("import cycle not allowed: %s indirectly imports itself", s.ImportPath)
+	defer func() { s.typeCheckErr = err }()
 
 	const errLimit = 10 // Max number of type checking errors to return.
 

@@ -31,6 +31,7 @@ type Filter struct {
 	goroot   string
 	gopath   string
 	localMap bool
+	fallback *fallbackPathMapper
 
 	line   int
 	column int
@@ -206,7 +207,7 @@ func (f *Filter) normalizePath(file string) string {
 	case strings.HasPrefix(file, f.goroot):
 		return filepath.ToSlash(file[len(f.goroot)+4:])
 	default:
-		return filepath.Base(file)
+		return f.modulePath(file)
 	}
 }
 

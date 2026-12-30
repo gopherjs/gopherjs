@@ -198,12 +198,7 @@ func (fc *funcContext) translateStmt(stmt ast.Stmt, label *types.Label) {
 			runeVar := fc.newLocalVariable("_rune")
 			fc.translateLoopingStmt(func() string { return iVar + " < " + refVar + ".length" }, s.Body, func() {
 				fc.Printf("%s = $decodeRune(%s, %s);", runeVar, refVar, iVar)
-				if !isBlank(s.Key) {
-					fc.Printf("%s", fc.translateAssign(s.Key, fc.newIdent(iVar, types.Typ[types.Int]), s.Tok == token.DEFINE))
-				}
-				if !isBlank(s.Value) {
-					fc.Printf("%s", fc.translateAssign(s.Value, fc.newIdent(runeVar+"[0]", types.Typ[types.Rune]), s.Tok == token.DEFINE))
-				}
+				fc.translateRangeAssign(s, fc.newIdent(iVar, types.Typ[types.Int]), fc.newIdent(runeVar+"[0]", types.Typ[types.Rune]))
 			}, func() {
 				fc.Printf("%s += %s[1];", iVar, runeVar)
 			}, label, fc.Flattened[s])
@@ -225,12 +220,7 @@ func (fc *funcContext) translateStmt(stmt ast.Stmt, label *types.Label) {
 					Cond: fc.newIdent(entryVar+" === undefined", types.Typ[types.Bool]),
 					Body: &ast.BlockStmt{List: []ast.Stmt{&ast.BranchStmt{Tok: token.CONTINUE}}},
 				}, nil)
-				if !isBlank(s.Key) {
-					fc.Printf("%s", fc.translateAssign(s.Key, fc.newIdent(entryVar+".k", t.Key()), s.Tok == token.DEFINE))
-				}
-				if !isBlank(s.Value) {
-					fc.Printf("%s", fc.translateAssign(s.Value, fc.newIdent(entryVar+".v", t.Elem()), s.Tok == token.DEFINE))
-				}
+				fc.translateRangeAssign(s, fc.newIdent(entryVar+".k", t.Key()), fc.newIdent(entryVar+".v", t.Elem()))
 			}, func() {
 				fc.Printf("%s++;", iVar)
 			}, label, fc.Flattened[s])
@@ -252,15 +242,10 @@ func (fc *funcContext) translateStmt(stmt ast.Stmt, label *types.Label) {
 			iVar := fc.newLocalVariable("_i")
 			fc.Printf("%s = 0;", iVar)
 			fc.translateLoopingStmt(func() string { return iVar + " < " + length }, s.Body, func() {
-				if !isBlank(s.Key) {
-					fc.Printf("%s", fc.translateAssign(s.Key, fc.newIdent(iVar, types.Typ[types.Int]), s.Tok == token.DEFINE))
-				}
-				if !isBlank(s.Value) {
-					fc.Printf("%s", fc.translateAssign(s.Value, fc.setType(&ast.IndexExpr{
-						X:     fc.newIdent(refVar, t),
-						Index: fc.newIdent(iVar, types.Typ[types.Int]),
-					}, elemType), s.Tok == token.DEFINE))
-				}
+				fc.translateRangeAssign(s, fc.newIdent(iVar, types.Typ[types.Int]), fc.setType(&ast.IndexExpr{
+					X:     fc.newIdent(refVar, t),
+					Index: fc.newIdent(iVar, types.Typ[types.Int]),
+				}, elemType))
 			}, func() {
 				fc.Printf("%s++;", iVar)
 			}, label, fc.Flattened[s])
@@ -691,6 +676,68 @@ func (fc *funcContext) translateLoopingStmt(cond func() string, body *ast.BlockS
 		fc.Printf("case %d:", data.endCase)
 	} else {
 		fc.Printf("}")
+	}
+}
+
+// translateRangeAssign assigns the values of one iteration to the iteration
+// variables of a range statement.
+//
+// It works like a tuple assignment: the operands of index expressions, pointer
+// indirections and selectors on the left and the iteration values are evaluated
+// before either variable is assigned.
+func (fc *funcContext) translateRangeAssign(s *ast.RangeStmt, key, value ast.Expr) {
+	define := s.Tok == token.DEFINE
+	lhsKey, lhsValue := s.Key, s.Value
+
+	if !define && !isBlank(lhsKey) && !isBlank(lhsValue) {
+		_, simpleKey := astutil.RemoveParens(lhsKey).(*ast.Ident)
+		_, simpleValue := astutil.RemoveParens(lhsValue).(*ast.Ident)
+		if !simpleKey || !simpleValue {
+			lhsKey = fc.evalAssignOperands(lhsKey)
+			lhsValue = fc.evalAssignOperands(lhsValue)
+			valueVar := fc.newIdent(fc.newLocalVariable("_value"), fc.typeOf(value))
+			fc.Printf("%s", fc.translateAssign(valueVar, value, true))
+			value = valueVar
+		}
+	}
+
+	if !isBlank(lhsKey) {
+		fc.Printf("%s", fc.translateAssign(lhsKey, key, define))
+	}
+	if !isBlank(lhsValue) {
+		fc.Printf("%s", fc.translateAssign(lhsValue, value, define))
+	}
+}
+
+// evalAssignOperands stores the operands of an assignment target in local
+// variables and returns an equivalent target that uses them.
+func (fc *funcContext) evalAssignOperands(lhs ast.Expr) ast.Expr {
+	eval := func(e ast.Expr) ast.Expr {
+		v := fc.newLocalVariable("_operand")
+		fc.Printf("%s = %s;", v, fc.translateExpr(e))
+		return fc.newIdent(v, fc.typeOf(e))
+	}
+
+	lhs = astutil.RemoveParens(lhs)
+	switch l := lhs.(type) {
+	case *ast.IndexExpr:
+		x, index := eval(l.X), l.Index
+		if fc.pkgCtx.Types[l.Index].Value == nil {
+			index = eval(l.Index)
+		}
+		return fc.setType(&ast.IndexExpr{X: x, Lbrack: l.Lbrack, Index: index, Rbrack: l.Rbrack}, fc.typeOf(l))
+	case *ast.StarExpr:
+		return fc.setType(&ast.StarExpr{Star: l.Star, X: eval(l.X)}, fc.typeOf(l))
+	case *ast.SelectorExpr:
+		sel, ok := fc.selectionOf(l)
+		if !ok {
+			return l // qualified identifier
+		}
+		newSel := &ast.SelectorExpr{X: eval(l.X), Sel: l.Sel}
+		fc.pkgCtx.additionalSelections[newSel] = sel
+		return fc.setType(newSel, fc.typeOf(l))
+	default:
+		return l
 	}
 }
 

@@ -1159,3 +1159,109 @@ func TestConcretePointerInGeneric(t *testing.T) {
 		t.Errorf("Unexpected value from count with [int]: got %d, want 6", count)
 	}
 }
+
+// The iteration variables of a range statement are assigned like in a tuple
+// assignment: the operands on the left and the iteration values are evaluated
+// before anything is assigned.
+func TestRangeAssignmentOrder(t *testing.T) {
+	type point struct{ v int }
+
+	t.Run("index of slice", func(t *testing.T) {
+		x, i := []int{10, 20}, 1
+		for i, x[i] = range []int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v", i, x), "0 [10 99]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("index of array", func(t *testing.T) {
+		x, i := [2]int{10, 20}, 1
+		for i, x[i] = range [1]int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v", i, x), "0 [10 99]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("index of array pointer", func(t *testing.T) {
+		x, i := &[2]int{10, 20}, 1
+		for i, x[i] = range &[1]int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v", i, *x), "0 [10 99]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("range over string", func(t *testing.T) {
+		x, i := []rune{'a', 'b'}, 1
+		for i, x[i] = range "z" {
+		}
+		if got, want := fmt.Sprintf("%v %v", i, string(x)), "0 az"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("range over map", func(t *testing.T) {
+		x, k := map[string]int{"old": 1}, "old"
+		for k, x[k] = range map[string]int{"new": 2} {
+		}
+		if got, want := fmt.Sprintf("%v %v", k, x), "new map[old:2]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("field of indexed struct", func(t *testing.T) {
+		x, i := []point{{10}, {20}}, 1
+		for i, x[i].v = range []int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v", i, x), "0 [{10} {99}]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("pointer indirection", func(t *testing.T) {
+		a, b, i := 10, 20, 1
+		x := []*int{&a, &b}
+		for i, *x[i] = range []int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v %v", i, a, b), "0 10 99"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("value is read before the key is assigned", func(t *testing.T) {
+		x, v := []int{7}, 0
+		for x[0], v = range x {
+		}
+		if got, want := fmt.Sprintf("%v %v", x, v), "[0] 7"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("struct value is copied", func(t *testing.T) {
+		src, dst, i := []point{{1}}, []point{{10}, {20}}, 1
+		for i, dst[i] = range src {
+		}
+		dst[1].v = 5
+		if got, want := fmt.Sprintf("%v %v %v", i, src, dst), "0 [{1}] [{10} {5}]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("operands are evaluated once and in order", func(t *testing.T) {
+		var calls []string
+		// Yields, so that the loop is resumed in the middle of the assignment.
+		index := func(name string, i int) int {
+			runtime.Gosched()
+			calls = append(calls, name)
+			return i
+		}
+		keys, values := make([]int, 2), make([]int, 2)
+		for keys[index("key", 1)], values[index("value", 0)] = range []int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v %v", calls, keys, values), "[key value] [0 0] [99 0]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+}

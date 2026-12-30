@@ -150,7 +150,7 @@ func (fc *funcContext) translateExpr(expr ast.Expr) *expression {
 			return elements
 		}
 
-		switch t := exprType.Underlying().(type) {
+		switch t := fc.underlyingType(exprType).(type) {
 		case *types.Array:
 			elements := collectIndexedElements(t.Elem())
 			if len(elements) == 0 {
@@ -504,7 +504,7 @@ func (fc *funcContext) translateExpr(expr ast.Expr) *expression {
 		return fc.formatParenExpr("%e", e.X)
 
 	case *ast.IndexExpr:
-		switch t := fc.typeOf(e.X).Underlying().(type) {
+		switch t := fc.underlyingType(fc.typeOf(e.X)).(type) {
 		case *types.Pointer:
 			if _, ok := t.Elem().Underlying().(*types.Array); !ok {
 				// Should never happen in type-checked code.
@@ -1059,11 +1059,11 @@ func (fc *funcContext) translateBuiltin(name string, sig *types.Signature, args 
 			argStr := fc.translateArgs(sig, args, ellipsis)
 			return fc.formatExpr("$appendSlice(%s, %s)", argStr[0], argStr[1])
 		}
-		sliceType := sig.Results().At(0).Type().Underlying().(*types.Slice)
+		sliceType := fc.underlyingType(sig.Results().At(0).Type()).(*types.Slice)
 		return fc.formatExpr("$append(%e, %s)", args[0], strings.Join(fc.translateExprSlice(args[1:], sliceType.Elem()), ", "))
 	case "delete":
 		args = fc.expandTupleArgs(args)
-		keyType := fc.typeOf(args[0]).Underlying().(*types.Map).Key()
+		keyType := fc.underlyingType(fc.typeOf(args[0])).(*types.Map).Key()
 		return fc.formatExpr(
 			`$mapDelete(%1e, %2s.keyFor(%3s))`,
 			args[0],
@@ -1114,9 +1114,9 @@ func (fc *funcContext) translateBuiltin(name string, sig *types.Signature, args 
 			panic(fmt.Sprintf("Unhandled clear type: %T\n", argType))
 		}
 	case "Sizeof":
-		return fc.formatExpr("%d", sizes32.Sizeof(fc.typeOf(args[0])))
+		return fc.formatExpr("%d", sizes32.Sizeof(fc.layoutType(fc.typeOf(args[0]))))
 	case "Alignof":
-		return fc.formatExpr("%d", sizes32.Alignof(fc.typeOf(args[0])))
+		return fc.formatExpr("%d", sizes32.Alignof(fc.layoutType(fc.typeOf(args[0]))))
 	case "Offsetof":
 		sel, _ := fc.selectionOf(astutil.RemoveParens(args[0]).(*ast.SelectorExpr))
 		return fc.formatExpr("%d", typesutil.OffsetOf(sizes32, sel))
@@ -1129,7 +1129,7 @@ func (fc *funcContext) translateBuiltin(name string, sig *types.Signature, args 
 		sliceType := types.NewSlice(ptrType.Elem())
 		return fc.formatExpr("$unsafeSlice(%e, %f, %s)", args[0], args[1], fc.typeName(sliceType))
 	case "SliceData":
-		t := fc.typeOf(args[0]).Underlying().(*types.Slice)
+		t := fc.underlyingType(fc.typeOf(args[0])).(*types.Slice)
 		return fc.formatExpr(`$unsafeSliceData(%e, %s)`, args[0], fc.typeName(t))
 	default:
 		panic(fmt.Sprintf("Unhandled builtin: %s\n", name))

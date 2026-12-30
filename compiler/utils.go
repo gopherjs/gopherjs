@@ -617,6 +617,40 @@ func (fc *funcContext) typeOf(expr ast.Expr) types.Type {
 	return fc.typeResolver.Substitute(typ)
 }
 
+// underlyingType resolves the element and key types of local containers.
+// A declaration like "type pair [2]T" has no type arguments of its own,
+// so substituting the named type alone leaves T in its underlying array.
+func (fc *funcContext) underlyingType(typ types.Type) types.Type {
+	underlying := typ.Underlying()
+	switch underlying.(type) {
+	case *types.Array, *types.Slice, *types.Map:
+		return fc.typeResolver.Substitute(underlying)
+	default:
+		return underlying
+	}
+}
+
+// layoutType resolves array elements before size and alignment calculations.
+// Keep the original named elements for code generation and type identity.
+func (fc *funcContext) layoutType(typ types.Type) types.Type {
+	if fc.typeResolver == nil {
+		return typ
+	}
+	switch t := typ.Underlying().(type) {
+	case *types.Array:
+		elem := fc.layoutType(fc.typeResolver.Substitute(t.Elem()))
+		if elem != t.Elem() {
+			return types.NewArray(elem, t.Len())
+		}
+	case *types.Struct:
+		// An array element may itself be a local struct with fields of type T.
+		if resolved := fc.typeResolver.Substitute(t); resolved != t {
+			return resolved
+		}
+	}
+	return typ
+}
+
 // fieldType returns the type of the i-th field of the given struct
 // after substituting type parameters with concrete types for nested context.
 func (fc *funcContext) fieldType(t *types.Struct, i int) types.Type {

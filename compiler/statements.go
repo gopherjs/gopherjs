@@ -188,8 +188,11 @@ func (fc *funcContext) translateStmt(stmt ast.Stmt, label *types.Label) {
 		}, label, fc.Flattened[s])
 
 	case *ast.RangeStmt:
-		refVar := fc.newLocalVariable("_ref")
-		fc.Printf("%s = %s;", refVar, fc.translateExpr(s.X))
+		var refVar string
+		if !isBlank(s.Value) || !hasConstantArrayLen(s.X, fc.pkgCtx.Info.Info) {
+			refVar = fc.newLocalVariable("_ref")
+			fc.Printf("%s = %s;", refVar, fc.translateExpr(s.X))
+		}
 
 		switch t := fc.typeOf(s.X).Underlying().(type) {
 		case *types.Basic:
@@ -632,6 +635,17 @@ func (fc *funcContext) translateBranchingStmt(caseClauses []*ast.CaseClause, def
 	}
 
 	fc.PrintCond(!flatten, "}"+suffix, fmt.Sprintf("case %d:", endCase))
+}
+
+// Index-only range does not evaluate x when len(x) is constant. Check the
+// original type, before a type parameter is substituted with a concrete array.
+func hasConstantArrayLen(x ast.Expr, info *types.Info) bool {
+	t := info.TypeOf(x).Underlying()
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem().Underlying()
+	}
+	_, array := t.(*types.Array)
+	return array && !analysis.HasSideEffect(x, info)
 }
 
 func (fc *funcContext) translateLoopingStmt(cond func() string, body *ast.BlockStmt, bodyPrefix, post func(), label *types.Label, flatten bool) {

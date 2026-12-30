@@ -108,6 +108,58 @@ func TestArrayPointer(t *testing.T) {
 	})
 }
 
+func TestRangeArrayIndexOnly(t *testing.T) {
+	var p *[3]int
+	sum := 0
+	for i := range *p {
+		sum += i
+	}
+	if sum != 3 {
+		t.Errorf("sum of indices = %d, want 3", sum)
+	}
+
+	// A constant call in the index doesn't require evaluating the array.
+	var ptrs [2]*[3]int
+	count := 0
+	for range *ptrs[len("x")] {
+		count++
+	}
+	if count != 3 {
+		t.Errorf("iterations without variables = %d, want 3", count)
+	}
+
+	// Even getting the pointer would require a nil dereference.
+	var s *struct{ arr *[2]int }
+	var last int
+	for last = range s.arr {
+	}
+	if last != 1 {
+		t.Errorf("last index of array pointer = %d, want 1", last)
+	}
+}
+
+func TestRangeArrayEvaluatesCallsAndReceives(t *testing.T) {
+	type source func() [2]int
+	calls := 0
+	var next source = func() [2]int {
+		calls++
+		return [2]int{}
+	}
+	for range next() {
+	}
+	if calls != 1 {
+		t.Errorf("calls = %d, want 1", calls)
+	}
+
+	ch := make(chan [2]int, 1)
+	ch <- [2]int{}
+	for range <-ch {
+	}
+	if len(ch) != 0 {
+		t.Error("range did not receive the array")
+	}
+}
+
 func TestReflectArraySize(t *testing.T) {
 	want := unsafe.Sizeof(int(0)) * 8
 	if got := reflect.TypeOf([8]int{}).Size(); got != want {

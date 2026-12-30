@@ -843,6 +843,20 @@ func TestAssignArrayJSTag(t *testing.T) {
 	}
 }
 
+func TestAssignStructJSTag(t *testing.T) {
+	type inner struct{ A [2]int }
+	b := struct {
+		*js.Object
+		S inner `js:"S"`
+	}{Object: js.Global.Get("Object").New()}
+	src := inner{A: [2]int{1, 2}}
+	b.S = src
+	src.A[0] = 10
+	if got := b.Get("S").Get("A").Index(0).Int(); got != 1 {
+		t.Errorf("b.S.A[0] = %d, want 1", got)
+	}
+}
+
 func TestInternalizeSlice(t *testing.T) {
 	tests := []struct {
 		name string

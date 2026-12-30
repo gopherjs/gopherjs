@@ -1334,7 +1334,7 @@ func (fc *funcContext) translateConversion(expr ast.Expr, desiredType types.Type
 			//
 			// TODO(nevkontakte): Should this only apply when exprType is a pointer to a
 			// struct as well?
-			return fc.formatExpr("$pointerOfStructConversion(%e, %s)", expr, fc.typeName(desiredType))
+			return fc.translateStructPointerConversion(expr, desiredType)
 		}
 
 		if types.Identical(exprType, types.Typ[types.UnsafePointer]) {
@@ -1359,6 +1359,16 @@ func (fc *funcContext) translateConversion(expr ast.Expr, desiredType types.Type
 	}
 
 	return fc.translateImplicitConversionWithCloning(expr, desiredType)
+}
+
+func (fc *funcContext) translateStructPointerConversion(expr ast.Expr, desiredType types.Type) *expression {
+	exprType := fc.typeOf(expr)
+	if typesutil.IsJsObject(exprType.Underlying()) && typesutil.IsJsObject(desiredType.Underlying()) {
+		// Pointers to js.Object hold raw JavaScript values. Only nil needs
+		// translating between null (*js.Object) and a defined pointer's nil.
+		return fc.formatParenExpr("%1e === %2e ? %3e : %1e", expr, fc.zeroValue(exprType), fc.zeroValue(desiredType))
+	}
+	return fc.formatExpr("$pointerOfStructConversion(%e, %s)", expr, fc.typeName(desiredType))
 }
 
 func (fc *funcContext) translateImplicitConversionWithCloning(expr ast.Expr, desiredType types.Type) *expression {
@@ -1415,7 +1425,7 @@ func (fc *funcContext) translateImplicitConversion(expr ast.Expr, desiredType ty
 		// not just the JS prototype. See tests/testdata/proxyMethod/main.go
 		if _, isStruct := dt.Elem().Underlying().(*types.Struct); isStruct {
 			if sPtr, ok := exprType.Underlying().(*types.Pointer); ok && types.Identical(sPtr.Elem(), dt.Elem()) {
-				return fc.formatExpr("$pointerOfStructConversion(%e, %s)", expr, fc.typeName(desiredType))
+				return fc.translateStructPointerConversion(expr, desiredType)
 			}
 		}
 	}

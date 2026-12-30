@@ -775,6 +775,17 @@ func TestEmbeddedInterfaceMethodWithReservedName(t *testing.T) {
 	}
 }
 
+func TestNilInterfaceMethodWithReservedName(t *testing.T) {
+	defer func() {
+		const want = "runtime error: invalid memory address or nil pointer dereference"
+		if got := fmt.Sprint(recover()); got != want {
+			t.Errorf("i.class() panic = %q, want %q", got, want)
+		}
+	}()
+	var i interface{ class() string }
+	i.class()
+}
+
 func TestReflectMapIterationAndDelete(t *testing.T) {
 	m := map[string]int{
 		"one":   1,

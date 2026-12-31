@@ -231,6 +231,35 @@ func TestReflectArraySize(t *testing.T) {
 	}
 }
 
+func TestRangeArrayValues(t *testing.T) {
+	type pair [2]int
+	var last int
+
+	a := pair{1, 2}
+	for _, last = range a {
+		a[1] = 3
+	}
+	if last != 2 {
+		t.Errorf("range over array: got %d, want 2", last)
+	}
+
+	a = pair{1, 2}
+	for _, last = range &a {
+		a[1] = 3
+	}
+	if last != 3 {
+		t.Errorf("range over pointer to array: got %d, want 3", last)
+	}
+
+	a = pair{1, 2}
+	for _, last = range a[:] {
+		a[1] = 4
+	}
+	if last != 4 {
+		t.Errorf("range over slice: got %d, want 4", last)
+	}
+}
+
 func TestNilPrototypeNotModifiedByPointer(t *testing.T) {
 	const growth = 3
 

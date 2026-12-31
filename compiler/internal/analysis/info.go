@@ -430,6 +430,11 @@ func (fi *FuncInfo) Visit(node ast.Node) ast.Visitor {
 			fi.markBlocking(fi.visitorStack)
 		}
 		return fi
+	case *ast.SelectorExpr:
+		if v := implicitAddrOf(n, fi.pkgInfo.Info); v != nil {
+			fi.pkgInfo.HasPointer[v] = true
+		}
+		return fi
 	case *ast.RangeStmt:
 		if _, ok := fi.pkgInfo.TypeOf(n.X).Underlying().(*types.Chan); ok {
 			// for-range loop over a channel is blocking.

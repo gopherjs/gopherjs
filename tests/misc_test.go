@@ -512,6 +512,64 @@ func TestWrappedTypeMethod(t *testing.T) {
 	}
 }
 
+type IntList []int
+
+func (l *IntList) Add(v int) { *l = append(*l, v) }
+
+// These must not be used with an explicit &x, which would hide the problem that
+// TestPtrMethodOfPkgVar checks for.
+var (
+	ptrMethodCall  IntList
+	ptrMethodValue = Int(1)
+)
+
+// TestPtrMethodOfPkgVar is from https://github.com/gopherjs/gopherjs/issues/545.
+// Calling a method with a pointer receiver takes the address of the variable.
+func TestPtrMethodOfPkgVar(t *testing.T) {
+	t.Run("call", func(t *testing.T) {
+		ptrMethodCall.Add(1)
+		ptrMethodCall = append(ptrMethodCall, 2)
+		ptrMethodCall.Add(3)
+		if got := len(ptrMethodCall); got != 3 {
+			t.Errorf("Got: len(ptrMethodCall) = %d. Want: 3.", got)
+		}
+	})
+	t.Run("method value", func(t *testing.T) {
+		f := ptrMethodValue.ValueByPtr
+		ptrMethodValue = 42
+		if got := f(); got != 42 {
+			t.Errorf("Got: f() = %d. Want: 42.", got)
+		}
+	})
+}
+
+// TestPtrMethodOfLocalVar checks that a method value with a pointer receiver
+// stays bound to its own variable when the variable is declared in a loop, or in
+// a function that is suspended and resumed.
+func TestPtrMethodOfLocalVar(t *testing.T) {
+	t.Run("loop", func(t *testing.T) {
+		var funcs []func() int
+		for i := 0; i < 3; i++ {
+			v := Int(i)
+			funcs = append(funcs, v.ValueByPtr)
+		}
+		for i, f := range funcs {
+			if got := f(); got != i {
+				t.Errorf("Got: funcs[%d]() = %d. Want: %d.", i, got, i)
+			}
+		}
+	})
+	t.Run("blocking", func(t *testing.T) {
+		v := Int(1)
+		f := v.ValueByPtr
+		time.Sleep(0)
+		v = 42
+		if got := f(); got != 42 {
+			t.Errorf("Got: f() = %d. Want: 42.", got)
+		}
+	})
+}
+
 type EmbeddedInt struct {
 	Int
 }

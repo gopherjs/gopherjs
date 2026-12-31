@@ -1621,6 +1621,88 @@ func TestBlocking_IsImportBlocking_BackwardInstances(t *testing.T) {
 	bt.assertNotBlocking(`notBlocking`)
 }
 
+func TestHasPointer(t *testing.T) {
+	bt := newBlockingTest(t,
+		`package test
+
+		type num int
+		func (n *num) ptr() {}
+		func (n num) val()  {}
+
+		type list[T any] []T
+		func (l *list[T]) ptr() {}
+
+		type object struct { num }
+		func (o *object) objPtr() {}
+
+		type array [2]num
+		func (a *array) ptr() {}
+
+		type iface interface { ptr() }
+
+		var (
+			explicit    num
+			called      num
+			parens      num
+			methodVal   num
+			initializer num
+			inFuncLit   num
+			inGeneric   num
+			genericType list[int]
+
+			valueCall  num
+			methodExpr num
+			pointer    *num
+			structure  object
+			embedded   object
+			elements   array
+			dynamic    iface
+
+			_ = initializer.ptr
+		)
+
+		func generic[T any]() { inGeneric.ptr() }
+
+		func use() {
+			_ = &explicit
+			called.ptr()
+			(parens).ptr()
+			_ = methodVal.ptr
+			func() { inFuncLit.ptr() }()
+			generic[int]()
+			genericType.ptr()
+
+			valueCall.val()
+			num.val(methodExpr)
+			pointer.ptr()
+			structure.objPtr()
+			embedded.ptr()
+			elements.ptr()
+			elements[0].ptr()
+			_ = elements[:]
+			dynamic.ptr()
+		}`)
+
+	want := map[string]bool{
+		`explicit`:    true,
+		`called`:      true,
+		`parens`:      true,
+		`methodVal`:   true,
+		`initializer`: true,
+		`inFuncLit`:   true,
+		`inGeneric`:   true,
+		`genericType`: true,
+	}
+	scope := bt.pkgInfo.Pkg.Scope()
+	for _, name := range scope.Names() {
+		if v, ok := scope.Lookup(name).(*types.Var); ok {
+			if got := bt.pkgInfo.HasPointer[v]; got != want[name] {
+				t.Errorf(`Got: HasPointer[%s] = %t. Want: %t.`, name, got, want[name])
+			}
+		}
+	}
+}
+
 type blockingTest struct {
 	f       *srctesting.Fixture
 	file    *ast.File

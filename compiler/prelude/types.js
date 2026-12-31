@@ -491,9 +491,15 @@ var $methodSet = typ => {
         current = next;
     }
 
-    typ.methodSetCache = [];
-    Object.keys(base).sort().forEach(name => {
-        typ.methodSetCache.push(base[name]);
+    // reflect uses the same index for this cache and abi.UncommonType.
+    // Put exported methods first, then sort by name within each group.
+    typ.methodSetCache = Object.keys(base).map(name => base[name]).sort((a, b) => {
+        const aExported = a.pkg === "";
+        const bExported = b.pkg === "";
+        if (aExported !== bExported) {
+            return aExported ? -1 : 1;
+        }
+        return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
     });
     return typ.methodSetCache;
 };

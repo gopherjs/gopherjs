@@ -630,6 +630,24 @@ func TestEmbeddedMethod(t *testing.T) {
 	}
 }
 
+type unicodeMethods struct{}
+
+func (unicodeMethods) Zulu() string   { return "Zulu" }
+func (unicodeMethods) hidden() string { return "hidden" }
+func (*unicodeMethods) Ωmega() string { return "Ωmega" }
+func (unicodeMethods) Éclair() string { return "Éclair" }
+
+func TestReflectMethodOrder(t *testing.T) {
+	v := reflect.ValueOf(&unicodeMethods{})
+	for i, want := range []string{"Zulu", "Éclair", "Ωmega"} {
+		m := v.Type().Method(i)
+		got := m.Func.Call([]reflect.Value{v})[0].String()
+		if m.Name != want || got != want {
+			t.Errorf("Method(%d) is %q and returned %q, want %q", i, m.Name, got, want)
+		}
+	}
+}
+
 func TestBoolConvert(t *testing.T) {
 	if !reflect.ValueOf(true).Convert(reflect.TypeOf(true)).Bool() {
 		t.Fail()

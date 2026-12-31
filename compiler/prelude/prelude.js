@@ -147,11 +147,12 @@ var $parseCallFrame = (frame) => {
     // pattern looks for specific matches, meaning we will have some false negatives.
     const receiverRe = /^(?:(?:Object|typ\d*)\.)|(?:[a-zA-Z_$][a-zA-Z0-9_$]*\.(github\.com[\\|/]))/;
     const stripReceiver = (fnName) => fnName.replace(receiverRe, "$1");
+    const v8FrameRe = /^\s*at /;
 
     $parseCallFrame = (frame) => {
-        // FireFox
-        const atIdx = frame.indexOf("@")
-        if (atIdx >= 0) {
+        // Firefox uses "func@file", but a V8 "at " frame can have "@" in its path.
+        const atIdx = frame.indexOf("@");
+        if (atIdx >= 0 && !v8FrameRe.test(frame)) {
             const fnName = frame.substring(0, atIdx) || "<none>";
             return parsePos(fnName, frame.substring(atIdx + 1));
         }

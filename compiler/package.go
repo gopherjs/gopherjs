@@ -305,12 +305,7 @@ func (fc *funcContext) initArgs(ty types.Type) string {
 	case *types.Interface:
 		methods := make([]string, t.NumMethods())
 		for i := range methods {
-			method := t.Method(i)
-			pkgPath := ""
-			if !method.Exported() {
-				pkgPath = method.Pkg().Path()
-			}
-			methods[i] = fmt.Sprintf(`{prop: "%s", name: "%s", pkg: "%s", typ: $funcType(%s)}`, method.Name(), method.Name(), pkgPath, fc.initArgs(method.Type()))
+			methods[i], _ = fc.methodListEntry(t.Method(i))
 		}
 		return fmt.Sprintf("[%s]", strings.Join(methods, ", "))
 	case *types.Map:

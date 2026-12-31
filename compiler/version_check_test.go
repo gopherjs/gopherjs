@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TODO: Add a release-time check that the pushed tag matches Version; v1.20.2
+// and v1.21.1 were both tagged without bumping it.
 func TestGoRelease(t *testing.T) {
 	t.Run("goroot", func(t *testing.T) {
 		got := GoRelease(runtime.GOROOT())

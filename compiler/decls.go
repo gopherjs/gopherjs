@@ -625,6 +625,10 @@ func (fc *funcContext) anonTypeDecls(anonTypes []*types.TypeName) []*Decl {
 	}
 	decls := []*Decl{}
 	for _, t := range anonTypes {
+		previousResolver := fc.typeResolver
+		if resolver, ok := fc.pkgCtx.anonTypeResolvers[t]; ok {
+			fc.typeResolver = resolver
+		}
 		d := &Decl{
 			FullName: anonTypeDeclFullName(t),
 			Vars:     []string{t.Name()},
@@ -634,6 +638,7 @@ func (fc *funcContext) anonTypeDecls(anonTypes []*types.TypeName) []*Decl {
 			d.AnonTypeDeclCode = []byte(fmt.Sprintf("\t\t%s = $%sType(%s);\n", t.Name(), strings.ToLower(typeKind(t.Type())[5:]), fc.initArgs(t.Type())))
 		})
 		decls = append(decls, d)
+		fc.typeResolver = previousResolver
 	}
 	return decls
 }

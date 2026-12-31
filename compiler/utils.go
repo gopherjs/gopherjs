@@ -558,13 +558,37 @@ func (fc *funcContext) typeName(ty types.Type) string {
 	// declaration, which will be reused for all instances of this type. This
 	// improves performance, since runtime won't have to synthesize the same type
 	// repeatedly.
-	anonType, ok := fc.pkgCtx.anonTypeMap.At(ty).(*types.TypeName)
+	localInstances := fc.localTypeInstances(ty)
+	var anonType *types.TypeName
+	var ok bool
+	if len(localInstances) > 0 {
+		for _, entry := range fc.pkgCtx.contextualAnonTypes {
+			if types.Identical(entry.typ, ty) && sameInstances(entry.instances, localInstances) {
+				anonType, ok = entry.name, true
+				break
+			}
+		}
+	} else {
+		anonType, ok = fc.pkgCtx.anonTypeMap.At(ty).(*types.TypeName)
+	}
 	if !ok {
 		fc.initArgs(ty) // cause all embedded types to be registered
 		varName := fc.newVariable(strings.ToLower(typeKind(ty)[5:])+"Type", true)
 		anonType = types.NewTypeName(token.NoPos, fc.pkgCtx.Pkg, varName, ty) // fake types.TypeName
 		fc.pkgCtx.anonTypes = append(fc.pkgCtx.anonTypes, anonType)
-		fc.pkgCtx.anonTypeMap.Set(ty, anonType)
+		if len(localInstances) > 0 {
+			fc.pkgCtx.contextualAnonTypes = append(fc.pkgCtx.contextualAnonTypes, contextualAnonType{
+				typ:       ty,
+				name:      anonType,
+				instances: localInstances,
+			})
+			if fc.pkgCtx.anonTypeResolvers == nil {
+				fc.pkgCtx.anonTypeResolvers = make(map[*types.TypeName]*typeparams.Resolver)
+			}
+			fc.pkgCtx.anonTypeResolvers[anonType] = fc.typeResolver
+		} else {
+			fc.pkgCtx.anonTypeMap.Set(ty, anonType)
+		}
 	}
 	// Since anonymous types are always package-level so they can be shared,
 	// don't pass in the function context (nest type parameters) to the DCE.

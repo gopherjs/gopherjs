@@ -9,12 +9,11 @@ import (
 	"fmt"
 	"go/build"
 	"io"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
 	"time"
-
-	log "github.com/sirupsen/logrus"
 )
 
 // Cacheable defines methods to serialize and deserialize cachable objects.
@@ -137,25 +136,25 @@ func (bc *BuildCache) Store(c Cacheable, importPath string, buildTime time.Time)
 		return false // Caching is disabled.
 	}
 	if bc.isTestPackage(importPath) {
-		log.Infof("Skipped storing cache of test package for %q.", importPath)
+		slog.Info(fmt.Sprintf("Skipped storing cache of test package for %q.", importPath))
 		return false // Don't use cache when building the package under test.
 	}
 
 	start := time.Now()
 	path := cachedPath(bc.packageKey(importPath))
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		log.Warningf("Failed to create build cache directory: %v", err)
+		slog.Warn(fmt.Sprintf("Failed to create build cache directory: %v", err))
 		return false
 	}
 	// Write the package in a temporary file first to avoid concurrency errors.
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
-		log.Warningf("Failed to temporary build cache file: %v", err)
+		slog.Warn(fmt.Sprintf("Failed to temporary build cache file: %v", err))
 		return false
 	}
 	defer f.Close()
 	if err := bc.serialize(c, buildTime, f); err != nil {
-		log.Warningf("Failed to write build cache package %q: %v", importPath, err)
+		slog.Warn(fmt.Sprintf("Failed to write build cache package %q: %v", importPath, err))
 		// Make sure we don't leave a half-written package behind.
 		os.Remove(f.Name())
 		return false
@@ -163,11 +162,11 @@ func (bc *BuildCache) Store(c Cacheable, importPath string, buildTime time.Time)
 	f.Close()
 	// Rename fully written file into its permanent name.
 	if err := os.Rename(f.Name(), path); err != nil {
-		log.Warningf("Failed to rename build cache package %q to %q: %v", importPath, path, err)
+		slog.Warn(fmt.Sprintf("Failed to rename build cache package %q to %q: %v", importPath, path, err))
 		return false
 	}
 	dur := time.Since(start).Round(time.Millisecond)
-	log.Infof("Successfully stored build package %q as %q (%v).", importPath, path, dur)
+	slog.Info(fmt.Sprintf("Successfully stored build package %q as %q (%v).", importPath, path, dur))
 	return true
 }
 
@@ -176,7 +175,7 @@ func (bc *BuildCache) Load(c Cacheable, importPath string, srcModTime time.Time)
 		return false // Caching is disabled.
 	}
 	if bc.isTestPackage(importPath) {
-		log.Infof("Skipped loading cache of test package for %q.", importPath)
+		slog.Info(fmt.Sprintf("Skipped loading cache of test package for %q.", importPath))
 		return false // Don't use cache when building the package under test.
 	}
 
@@ -185,24 +184,24 @@ func (bc *BuildCache) Load(c Cacheable, importPath string, srcModTime time.Time)
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			log.Infof("No cached package for %q at %q.", importPath, path)
+			slog.Info(fmt.Sprintf("No cached package for %q at %q.", importPath, path))
 		} else {
-			log.Warningf("Failed to open cached package for %q at %q: %v", importPath, path, err)
+			slog.Warn(fmt.Sprintf("Failed to open cached package for %q at %q: %v", importPath, path, err))
 		}
 		return false // Cache miss.
 	}
 	defer f.Close()
 	buildTime, old, err := bc.deserialize(c, srcModTime, f)
 	if err != nil {
-		log.Warningf("Failed to read cached package for %q at %q: %v", importPath, path, err)
+		slog.Warn(fmt.Sprintf("Failed to read cached package for %q at %q: %v", importPath, path, err))
 		return false // Invalid/corrupted package, cache miss.
 	}
 	if old {
-		log.Infof("Found out-of-date package for %q, built at %v.", importPath, buildTime)
+		slog.Info(fmt.Sprintf("Found out-of-date package for %q, built at %v.", importPath, buildTime))
 		return false // Cache miss, package is out-of-date.
 	}
 	dur := time.Since(start).Round(time.Millisecond)
-	log.Infof("Found cached package for %q, built at %v (%v).", importPath, buildTime, dur)
+	slog.Info(fmt.Sprintf("Found cached package for %q, built at %v (%v).", importPath, buildTime, dur))
 	return true
 }
 

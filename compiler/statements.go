@@ -709,7 +709,7 @@ func (fc *funcContext) translateAssign(lhs, rhs ast.Expr, define bool) string {
 	}
 
 	if l, ok := lhs.(*ast.IndexExpr); ok {
-		if t, ok := fc.typeOf(l.X).Underlying().(*types.Map); ok {
+		if t, ok := fc.underlyingType(fc.typeOf(l.X)).(*types.Map); ok {
 			if typesutil.IsJsObject(fc.typeOf(l.Index)) {
 				fc.pkgCtx.errList = append(fc.pkgCtx.errList, types.Error{Fset: fc.pkgCtx.fileSet, Pos: l.Index.Pos(), Msg: "cannot use js.Object as map key"})
 			}

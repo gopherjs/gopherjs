@@ -499,7 +499,7 @@ func (fc *funcContext) newNamedTypeInstDecl(inst typeparams.Instance) (*Decl, er
 		instanceType = fc.typeResolver.Substitute(instanceType).(*types.Named)
 	}
 
-	underlying := instanceType.Underlying()
+	underlying := fc.underlyingType(instanceType)
 	d := &Decl{
 		FullName: typeDeclFullName(inst),
 	}
@@ -514,7 +514,7 @@ func (fc *funcContext) newNamedTypeInstDecl(inst typeparams.Instance) (*Decl, er
 			case *types.Struct:
 				constructor = fc.structConstructor(t)
 			case *types.Basic, *types.Array, *types.Slice, *types.Chan, *types.Signature, *types.Interface, *types.Pointer, *types.Map:
-				size = sizes32.Sizeof(t)
+				size = sizes32.Sizeof(fc.layoutType(t))
 			}
 			if tPointer, ok := underlying.(*types.Pointer); ok {
 				if _, ok := tPointer.Elem().Underlying().(*types.Array); ok {

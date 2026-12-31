@@ -1325,6 +1325,48 @@ func TestNilPointerDereference(t *testing.T) {
 	}
 }
 
+func testLocalContainerTypes[T comparable](t *testing.T, x T) {
+	type pair [2]T
+	type matrix [2]pair
+	type list []T
+	type dict map[T]T
+
+	var zero T
+	var p pair
+	p[0] = x
+	if p != (pair{x}) || p[0] != x || p[1] != zero {
+		t.Errorf("unexpected array: %v", p)
+	}
+	if unsafe.Sizeof(matrix{}) != 4*unsafe.Sizeof(x) || unsafe.Alignof(p) != unsafe.Alignof(x) {
+		t.Errorf("unexpected array layout for %T", x)
+	}
+
+	l := append(list{1: x}, x)
+	if len(l) != 3 || l[0] != zero || l[1] != x || l[2] != x || unsafe.SliceData(l) != &l[0] {
+		t.Errorf("unexpected slice: %v", l)
+	}
+
+	d := dict{x: x}
+	if d[x] != x {
+		t.Errorf("map lookup: got %v, want %v", d[x], x)
+	}
+	delete(d, x)
+	if v, ok := d[x]; ok || v != zero {
+		t.Errorf("after delete: got (%v, %v), want (%v, false)", v, ok, zero)
+	}
+	d[x] = x
+	if d[x] != x {
+		t.Errorf("map assignment: got %v, want %v", d[x], x)
+	}
+}
+
+// TestLocalContainerTypes covers local types that capture T without
+// declaring any type parameters of their own (#1497).
+func TestLocalContainerTypes(t *testing.T) {
+	testLocalContainerTypes(t, 42)
+	testLocalContainerTypes(t, "hello")
+}
+
 func incIntPtr(count *int) { *count++ }
 
 func poorlyCountElements[T any](data []T) int {

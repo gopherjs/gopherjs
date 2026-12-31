@@ -4,3 +4,5 @@
 .agents/
 .cursor/
 AGENTS.md
+.lindy.lock
+.tmp/

@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -855,6 +856,10 @@ type Session struct {
 	// The files in these sources haven't been sorted nor simplified yet.
 	sources map[string]*sources.Sources
 
+	// Import paths of the packages that are being imported at the moment, starting
+	// with the outermost one. Used to detect import cycles.
+	importStack []string
+
 	// Binary archives produced during the current session and assumed to be
 	// up to date with input sources and dependencies. In the -w ("watch") mode
 	// must be cleared upon entering watching.
@@ -1106,7 +1111,7 @@ func (s *Session) loadImportPathWithSrcDir(path, srcDir string) (*PackageData, *
 	if pkg, ok := s.cachedPackageFor(path, srcDir); ok {
 		// Cache this srcDir lookup as well, so later getImportPath lookups avoid xctx.Import.
 		s.cacheImportPath(path, srcDir, pkg.ImportPath)
-		srcs, err := s.LoadPackages(pkg)
+		srcs, err := s.loadImportedPackage(pkg)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1122,13 +1127,31 @@ func (s *Session) loadImportPathWithSrcDir(path, srcDir string) (*PackageData, *
 	}
 
 	s.packages[pkg.ImportPath] = pkg
-	srcs, err := s.LoadPackages(pkg)
+	srcs, err := s.loadImportedPackage(pkg)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	s.cacheImportPath(path, srcDir, pkg.ImportPath)
 	return pkg, srcs, nil
+}
+
+// loadImportedPackage loads a package imported by another package, or returns
+// an error if the package directly or indirectly imports itself.
+func (s *Session) loadImportedPackage(pkg *PackageData) (*sources.Sources, error) {
+	if srcs, ok := s.sources[pkg.ImportPath]; ok {
+		return srcs, nil
+	}
+
+	if i := slices.Index(s.importStack, pkg.ImportPath); i >= 0 {
+		cycle := append(s.importStack[i:], pkg.ImportPath)
+		return nil, fmt.Errorf("import cycle not allowed: %s", strings.Join(cycle, " imports "))
+	}
+
+	s.importStack = append(s.importStack, pkg.ImportPath)
+	defer func() { s.importStack = s.importStack[:len(s.importStack)-1] }()
+
+	return s.LoadPackages(pkg)
 }
 
 func (s *Session) cachedPackageFor(path, srcDir string) (*PackageData, bool) {

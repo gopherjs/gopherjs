@@ -4,11 +4,16 @@ import (
 	"fmt"
 	gobuild "go/build"
 	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/shurcooL/go/importgraphutil"
 
+	"github.com/gopherjs/gopherjs/compiler"
 	"github.com/gopherjs/gopherjs/internal/srctesting"
 )
 
@@ -739,6 +744,114 @@ func TestOriginalAugmentation(t *testing.T) {
 			if got != want {
 				t.Errorf("augmentOriginalImports, augmentOriginalFile, and pruneImports got unexpected code:\n"+
 					"returned:\n\t%q\nwant:\n\t%q", got, want)
+			}
+		})
+	}
+}
+
+func TestImportCycle(t *testing.T) {
+	files := map[string]string{
+		"go.mod":               "module example.com/cycle\n\ngo 1.21\n",
+		"self/self.go":         "package self\n\nimport _ \"example.com/cycle/self\"\n",
+		"a/a.go":               "package a\n\nimport _ \"example.com/cycle/b\"\n",
+		"b/b.go":               "package b\n\nimport _ \"example.com/cycle/c\"\n",
+		"c/c.go":               "package c\n\nimport _ \"example.com/cycle/b\"\n",
+		"diamond/main.go":      "package main\n\nimport (\n\t_ \"example.com/cycle/left\"\n\t_ \"example.com/cycle/right\"\n)\n\nfunc main() {}\n",
+		"left/left.go":         "package left\n\nimport _ \"example.com/cycle/bottom\"\n",
+		"right/right.go":       "package right\n\nimport _ \"example.com/cycle/bottom\"\n",
+		"bottom/bottom.go":     "package bottom\n",
+		"xtest/xtest.go":       "package xtest\n",
+		"xtest/x_test.go":      "package xtest_test\n\nimport _ \"example.com/cycle/helper\"\n",
+		"intest/intest.go":     "package intest\n",
+		"intest/in_test.go":    "package intest\n\nimport _ \"example.com/cycle/inhelper\"\n",
+		"inhelper/inhelper.go": "package inhelper\n\nimport _ \"example.com/cycle/intest\"\n",
+		"helper/helper.go":     "package helper\n\nimport _ \"example.com/cycle/xtest\"\n",
+	}
+	root := t.TempDir()
+	for name, src := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Imports are resolved relative to the module in the current directory.
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(cwd)
+
+	tests := []struct {
+		desc    string
+		pkg     string
+		isTest  bool
+		wantErr string // Empty if no error is expected.
+	}{
+		{
+			desc:    "package imports itself",
+			pkg:     "self",
+			wantErr: "import cycle not allowed: example.com/cycle/self imports example.com/cycle/self",
+		}, {
+			desc:    "cycle below the root package",
+			pkg:     "a",
+			wantErr: "import cycle not allowed: example.com/cycle/b imports example.com/cycle/c imports example.com/cycle/b",
+		}, {
+			desc:    "root package is a part of the cycle",
+			pkg:     "b",
+			wantErr: "import cycle not allowed: example.com/cycle/c imports example.com/cycle/b imports example.com/cycle/c",
+		}, {
+			desc: "package imported twice",
+			pkg:  "diamond",
+		}, {
+			desc:   "external test imports a package that imports the tested one",
+			pkg:    "xtest",
+			isTest: true,
+		}, {
+			desc:    "internal test imports a package that imports the tested one",
+			pkg:     "intest",
+			isTest:  true,
+			wantErr: "import cycle not allowed: example.com/cycle/inhelper indirectly imports itself",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.desc, func(t *testing.T) {
+			s, err := NewSession(&Options{NoCache: true})
+			if err != nil {
+				t.Fatalf("Got: NewSession() returned error: %s. Want: no error.", err)
+			}
+			pkg, err := s.XContext().Import("example.com/cycle/"+test.pkg, root, 0)
+			if err != nil {
+				t.Fatalf("Got: Import(%q) returned error: %s. Want: no error.", test.pkg, err)
+			}
+
+			if test.isTest {
+				if _, err := s.LoadPackages(pkg.TestPackage()); err != nil {
+					t.Fatalf("Got: error: %s. Want: no error.", err)
+				}
+				_, err = s.LoadPackages(pkg.XTestPackage())
+			} else {
+				_, err = s.LoadPackages(pkg)
+			}
+			if err == nil {
+				err = compiler.PrepareAllSources(s.GetSortedSources(), s.SourcesForImport, types.NewContext())
+			}
+
+			if test.wantErr == "" {
+				if err != nil {
+					t.Errorf("Got: error: %s. Want: no error.", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Errorf("Got: error: %v. Want: error containing %q.", err, test.wantErr)
 			}
 		})
 	}

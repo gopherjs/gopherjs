@@ -830,6 +830,33 @@ func TestExternalize(t *testing.T) {
 	}
 }
 
+func TestAssignArrayJSTag(t *testing.T) {
+	b := struct {
+		*js.Object
+		V [3]int `js:"V"`
+	}{Object: js.Global.Get("Object").New()}
+	src := [3]int{4, 5, 6}
+	b.V = src
+	src[0] = 10
+	if got, want := b.V, [3]int{4, 5, 6}; got != want {
+		t.Errorf("b.V = %v, want %v", got, want)
+	}
+}
+
+func TestAssignStructJSTag(t *testing.T) {
+	type inner struct{ A [2]int }
+	b := struct {
+		*js.Object
+		S inner `js:"S"`
+	}{Object: js.Global.Get("Object").New()}
+	src := inner{A: [2]int{1, 2}}
+	b.S = src
+	src.A[0] = 10
+	if got := b.Get("S").Get("A").Index(0).Int(); got != 1 {
+		t.Errorf("b.S.A[0] = %d, want 1", got)
+	}
+}
+
 func TestInternalizeSlice(t *testing.T) {
 	tests := []struct {
 		name string

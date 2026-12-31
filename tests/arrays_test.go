@@ -108,6 +108,122 @@ func TestArrayPointer(t *testing.T) {
 	})
 }
 
+// The length and capacity of an array are constants, unless the argument contains
+// a function call or a channel receive, or its type is a type parameter. In those
+// cases the argument has to be evaluated, exactly once.
+func TestArrayLenOfEvaluatedArgument(t *testing.T) {
+	type named [3]int
+	type namedPtr *named
+
+	calls := 0
+	array := func() [3]int { calls++; return [3]int{} }
+	pointer := func() *[3]int { calls++; return &[3]int{} }
+	nilPointer := func() *[3]int { calls++; return nil }
+	pointerToNamed := func() *named { calls++; return &named{} }
+	namedPointer := func() namedPtr { calls++; return &named{} }
+	index := func() int { calls++; return 0 }
+	blocking := func() [3]int {
+		calls++
+		ch := make(chan [3]int)
+		go func() { ch <- [3]int{} }()
+		return <-ch
+	}
+	arrays := make([][3]int, 1)
+
+	tests := []struct {
+		name string
+		len  func() int
+		cap  func() int
+	}{{
+		name: "array",
+		len:  func() int { return len(array()) },
+		cap:  func() int { return cap(array()) },
+	}, {
+		name: "dereferenced pointer",
+		len:  func() int { return len(*pointer()) },
+		cap:  func() int { return cap(*pointer()) },
+	}, {
+		name: "pointer",
+		len:  func() int { return len(pointer()) },
+		cap:  func() int { return cap(pointer()) },
+	}, {
+		name: "nil pointer",
+		len:  func() int { return len(nilPointer()) },
+		cap:  func() int { return cap(nilPointer()) },
+	}, {
+		name: "pointer to a named array",
+		len:  func() int { return len(pointerToNamed()) },
+		cap:  func() int { return cap(pointerToNamed()) },
+	}, {
+		name: "named pointer",
+		len:  func() int { return len(namedPointer()) },
+		cap:  func() int { return cap(namedPointer()) },
+	}, {
+		name: "slice element",
+		len:  func() int { return len(arrays[index()]) },
+		cap:  func() int { return cap(arrays[index()]) },
+	}, {
+		name: "blocking call",
+		len:  func() int { return len(blocking()) },
+		cap:  func() int { return cap(blocking()) },
+	}}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			calls = 0
+			if got := test.len(); got != 3 {
+				t.Errorf("Got: len() = %d. Want: 3.", got)
+			}
+			if calls != 1 {
+				t.Errorf("Got: len() evaluated its argument %d times. Want: once.", calls)
+			}
+
+			calls = 0
+			if got := test.cap(); got != 3 {
+				t.Errorf("Got: cap() = %d. Want: 3.", got)
+			}
+			if calls != 1 {
+				t.Errorf("Got: cap() evaluated its argument %d times. Want: once.", calls)
+			}
+		})
+	}
+
+	t.Run("channel receive", func(t *testing.T) {
+		ch := make(chan [3]int, 2)
+		ch <- [3]int{}
+		ch <- [3]int{}
+		if l, c := len(<-ch), cap(<-ch); l != 3 || c != 3 {
+			t.Errorf("Got: len() = %d, cap() = %d. Want: 3, 3.", l, c)
+		}
+		if len(ch) != 0 {
+			t.Errorf("Got: %d arrays left in the channel. Want: none.", len(ch))
+		}
+	})
+}
+
+func lenAndCap[T [2]int | [3]int | *[2]int | *[3]int | []int](x T) [2]int {
+	return [2]int{len(x), cap(x)}
+}
+
+func TestArrayLenOfTypeParameter(t *testing.T) {
+	tests := []struct {
+		name string
+		got  [2]int
+		want [2]int
+	}{
+		{name: "[2]int", got: lenAndCap([2]int{}), want: [2]int{2, 2}},
+		{name: "[3]int", got: lenAndCap([3]int{}), want: [2]int{3, 3}},
+		{name: "*[2]int", got: lenAndCap(&[2]int{}), want: [2]int{2, 2}},
+		{name: "nil *[3]int", got: lenAndCap((*[3]int)(nil)), want: [2]int{3, 3}},
+		{name: "[]int", got: lenAndCap(make([]int, 2, 5)), want: [2]int{2, 5}},
+	}
+	for _, test := range tests {
+		if test.got != test.want {
+			t.Errorf("Got: len() and cap() of %s are %v. Want: %v.", test.name, test.got, test.want)
+		}
+	}
+}
+
 func TestReflectArraySize(t *testing.T) {
 	want := unsafe.Sizeof(int(0)) * 8
 	if got := reflect.TypeOf([8]int{}).Size(); got != want {

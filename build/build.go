@@ -1380,6 +1380,29 @@ func (s *Session) ImportResolverFor(srcDir string) func(string) (*compiler.Archi
 // configured for the current build session.
 func (s *Session) EnableMapping(filter *sourcemapx.Filter, jsFileName string) {
 	filter.EnableMapping(jsFileName, s.xctx.Env().GOROOT, s.xctx.Env().GOPATH, s.options.MapToLocalDisk)
+	if !s.options.MapToLocalDisk {
+		filter.SetPackagePaths(func() map[string]string {
+			paths := make(map[string]string, len(s.sources))
+			for importPath, srcs := range s.sources {
+				if srcs == nil || srcs.Dir == "" {
+					continue
+				}
+				// Tests and external tests share the directory of the tested package.
+				importPath = strings.TrimSuffix(importPath, ".testmain")
+				if pkg, ok := s.sources[strings.TrimSuffix(importPath, "_test")]; ok && pkg != nil &&
+					strings.HasSuffix(importPath, "_test") && pkg.Dir == srcs.Dir {
+					importPath = strings.TrimSuffix(importPath, "_test")
+				}
+				dir := filepath.Clean(srcs.Dir)
+				previous, exists := paths[dir]
+				if !exists || len(importPath) < len(previous) ||
+					(len(importPath) == len(previous) && importPath < previous) {
+					paths[dir] = importPath
+				}
+			}
+			return paths
+		})
+	}
 }
 
 // WriteCommandPackage writes the final JavaScript output file at pkgObj path.

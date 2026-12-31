@@ -294,6 +294,8 @@ func (fc *funcContext) translateStmt(stmt ast.Stmt, label *types.Label) {
 					},
 				},
 			}
+			// Escape analysis needs the scope of the original loop body.
+			fc.pkgCtx.Scopes[forStmt.Body] = fc.pkgCtx.Scopes[s.Body]
 			fc.Flattened[forStmt] = true
 			fc.translateStmt(forStmt, label)
 

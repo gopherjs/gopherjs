@@ -276,6 +276,55 @@ func TestLoopClosureWithStruct(t *testing.T) {
 	}
 }
 
+func TestLoopClosureWithChannel(t *testing.T) {
+	// See: https://github.com/gopherjs/gopherjs/issues/692.
+	c := make(chan int, 3)
+	for i := 0; i < cap(c); i++ {
+		c <- i
+	}
+	close(c)
+
+	var fns []func() int
+	var ptrs []*int
+	for i := range c {
+		i := i
+		j := i
+		fns = append(fns, func() int { return i })
+		ptrs = append(ptrs, &j)
+	}
+	for i := range fns {
+		if got := fns[i](); got != i {
+			t.Errorf("Got: closure %d returned %d. Want: %d.", i, got, i)
+		}
+		if got := *ptrs[i]; got != i {
+			t.Errorf("Got: pointer %d points to %d. Want: %d.", i, got, i)
+		}
+	}
+}
+
+func collectFromChannel[C ~chan int](c C) (fns []func() int) {
+	for i := range c {
+		i := i
+		fns = append(fns, func() int { return i })
+	}
+	return fns
+}
+
+func TestLoopClosureWithGenericChannel(t *testing.T) {
+	// See: https://github.com/gopherjs/gopherjs/issues/692.
+	c := make(chan int, 3)
+	for i := 0; i < cap(c); i++ {
+		c <- i
+	}
+	close(c)
+
+	for i, fn := range collectFromChannel(c) {
+		if got := fn(); got != i {
+			t.Errorf("Got: closure %d returned %d. Want: %d.", i, got, i)
+		}
+	}
+}
+
 func TestNilInterfaceError(t *testing.T) {
 	defer func() {
 		if err := recover(); err == nil || !strings.Contains(err.(error).Error(), "nil pointer dereference") {

@@ -414,7 +414,8 @@ var $methodSet = typ => {
     var base = {};
 
     var isPtr = (typ.kind === $kindPtr);
-    if (isPtr && typ.elem.kind === $kindInterface) {
+    // A defined pointer type does not inherit the methods of its base type.
+    if (isPtr && (typ.named || typ.elem.kind === $kindInterface)) {
         typ.methodSetCache = [];
         return [];
     }

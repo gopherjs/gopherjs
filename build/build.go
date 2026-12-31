@@ -15,6 +15,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path"
@@ -26,7 +27,6 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-	log "github.com/sirupsen/logrus"
 	"golang.org/x/tools/go/buildutil"
 
 	"github.com/gopherjs/gopherjs/build/cache"
@@ -735,7 +735,7 @@ func (p PackageData) FileModTime() time.Time {
 	mtimes := map[string]time.Time{}
 	files, err := buildutil.ReadDir(p.bctx, p.Dir)
 	if err != nil {
-		log.Errorf("Failed to enumerate files in the %q in context %v: %s. Assuming time.Now().", p.Dir, p.bctx, err)
+		slog.Error(fmt.Sprintf("Failed to enumerate files in the %q in context %v: %s. Assuming time.Now().", p.Dir, p.bctx, err))
 		return time.Now()
 	}
 	for _, file := range files {
@@ -745,7 +745,7 @@ func (p PackageData) FileModTime() time.Time {
 	for _, file := range p.GoFiles {
 		t, ok := mtimes[file]
 		if !ok {
-			log.Errorf("No mtime found for source file %q of package %q, assuming time.Now().", file, p.Name)
+			slog.Error(fmt.Sprintf("No mtime found for source file %q of package %q, assuming time.Now().", file, p.Name))
 			return time.Now()
 		}
 		if t.After(newest) {

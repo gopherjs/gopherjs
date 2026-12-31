@@ -8,6 +8,8 @@ import (
 	"go/scanner"
 	"go/types"
 	"io"
+	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -23,7 +25,6 @@ import (
 	"text/template"
 	"time"
 
-	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"golang.org/x/sync/errgroup"
@@ -544,16 +545,14 @@ func main() {
 		var logLevel string
 		var cpuProfile string
 		var allocProfile string
-		rootCmd.PersistentFlags().StringVar(&logLevel, "log_level", log.ErrorLevel.String(), "Compiler log level (debug, info, warn, error, fatal, panic).")
+		rootCmd.PersistentFlags().StringVar(&logLevel, "log_level", "error", "Compiler log level (debug, info, warn, error).")
 		rootCmd.PersistentFlags().StringVar(&cpuProfile, "cpu_profile", "", "Save GopherJS compiler CPU profile at the given path. If unset, profiling is disabled.")
 		rootCmd.PersistentFlags().StringVar(&allocProfile, "alloc_profile", "", "Save GopherJS compiler allocation profile at the given path. If unset, profiling is disabled.")
 
 		rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-			lvl, err := log.ParseLevel(logLevel)
-			if err != nil {
+			if err := setupLogging(logLevel); err != nil {
 				return fmt.Errorf("invalid --log_level value %q: %w", logLevel, err)
 			}
-			log.SetLevel(lvl)
 
 			if cpuProfile != "" {
 				f, err := os.Create(cpuProfile)
@@ -592,6 +591,23 @@ func main() {
 	}
 }
 
+// setupLogging sets the default slog logger to write messages of the named
+// level and above to stderr.
+func setupLogging(name string) error {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(name)); err != nil {
+		return err
+	}
+
+	// slog.SetDefault redirects the standard log package to slog at the info
+	// level, which would hide messages such as net/http's panic reports.
+	output, flags := log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
+	log.SetOutput(output)
+	log.SetFlags(flags)
+	return nil
+}
+
 // tcpKeepAliveListener sets TCP keep-alive timeouts on accepted
 // connections. It's used by ListenAndServe and ListenAndServeTLS so
 // dead TCP connections (e.g. closing laptop mid-download) eventually
@@ -619,13 +635,11 @@ type serveCommandFileSystem struct {
 func (fs serveCommandFileSystem) Open(requestName string) (http.File, error) {
 	requestName = strings.TrimPrefix(requestName, `/`) // Strip leading '/'
 	name := path.Join(fs.serveRoot, requestName)
-	log.WithField(`request`, requestName).
-		Print(`Request`)
+	slog.Info(`Request`, "request", requestName)
 
 	// Check if the file is reachable from the serve root.
 	if f, err := http.Dir(fs.serveRoot).Open(requestName); err == nil {
-		log.WithField(`request`, requestName).
-			Print(`Found in serve root`)
+		slog.Info(`Found in serve root`, "request", requestName)
 		return f, nil
 	}
 
@@ -647,22 +661,19 @@ func (fs serveCommandFileSystem) Open(requestName string) (http.File, error) {
 	// TODO(dmitshur): might be possible to get a single session to detect changes to source code on disk
 	s, err := gbuild.NewSession(fs.options)
 	if err != nil {
-		log.WithField(`request`, requestName).WithError(err).
-			Error(`Failed to creates a session`)
+		slog.Error(`Failed to creates a session`, "request", requestName, "error", err)
 		return nil, err
 	}
 
 	// Check if the file is reachable from the Go path.
 	if f, err := http.Dir(path.Join(s.XContext().Env().GOPATH, `src`)).Open(requestName); err == nil {
-		log.WithField(`request`, requestName).
-			Print(`Found in Go path`)
+		slog.Info(`Found in Go path`, "request", requestName)
 		return f, nil
 	}
 
 	// Check if the file is reachable from the Go root.
 	if f, err := http.Dir(path.Join(s.XContext().Env().GOROOT, `src`)).Open(requestName); err == nil {
-		log.WithField(`request`, requestName).
-			Print(`Found in Go root`)
+		slog.Info(`Found in Go root`, "request", requestName)
 		return f, nil
 	}
 
@@ -670,15 +681,12 @@ func (fs serveCommandFileSystem) Open(requestName string) (http.File, error) {
 	if pkg, err := s.XContext().Import(dir, fs.serveRoot, build.FindOnly); err == nil {
 		f, err := http.Dir(pkg.Dir).Open(file)
 		if err == nil {
-			log.WithField(`request`, requestName).
-				Print(`Found in import path`)
+			slog.Info(`Found in import path`, "request", requestName)
 			return f, nil
 		}
 
 		if !os.IsNotExist(err) {
-			log.WithField(`request`, requestName).
-				WithError(err).
-				Error(`Failed to open file in import path`)
+			slog.Error(`Failed to open file in import path`, "request", requestName, "error", err)
 			return nil, err
 		}
 	}
@@ -699,10 +707,7 @@ func (fs serveCommandFileSystem) Open(requestName string) (http.File, error) {
 			err := func() error {
 				archive, err := s.BuildProject(pkg)
 				if err != nil {
-					log.WithField(`request`, requestName).
-						WithField(`package`, pkg.ImportPath).
-						WithError(err).
-						Error(`Failed to build project`)
+					slog.Error(`Failed to build project`, "request", requestName, "package", pkg.ImportPath, "error", err)
 					return err
 				}
 
@@ -711,17 +716,11 @@ func (fs serveCommandFileSystem) Open(requestName string) (http.File, error) {
 
 				deps, err := compiler.ImportDependencies(archive, s.ImportResolverFor(""))
 				if err != nil {
-					log.WithField(`request`, requestName).
-						WithField(`package`, pkg.ImportPath).
-						WithError(err).
-						Error(`Failed to import dependencies`)
+					slog.Error(`Failed to import dependencies`, "request", requestName, "package", pkg.ImportPath, "error", err)
 					return err
 				}
 				if err := compiler.WriteProgramCode(deps, sourceMapFilter, s.GoRelease(), s.TestBinary()); err != nil {
-					log.WithField(`request`, requestName).
-						WithField(`package`, pkg.ImportPath).
-						WithError(err).
-						Error(`Failed to write program code`)
+					slog.Error(`Failed to write program code`, "request", requestName, "package", pkg.ImportPath, "error", err)
 					return err
 				}
 
@@ -736,14 +735,12 @@ func (fs serveCommandFileSystem) Open(requestName string) (http.File, error) {
 			if err != nil {
 				buf = browserErrors
 			}
-			log.WithField(`request`, requestName).
-				Print(`Created faked JS file for package`)
+			slog.Info(`Created faked JS file for package`, "request", requestName)
 			return newFakeFile(base+".js", buf.Bytes()), nil
 
 		case isMap:
 			if content, ok := fs.sourceMaps[name]; ok {
-				log.WithField(`request`, requestName).
-					Print(`Found source map for faked JS file`)
+				slog.Info(`Found source map for faked JS file`, "request", requestName)
 				return newFakeFile(base+".js.map", content), nil
 			}
 		}
@@ -751,27 +748,23 @@ func (fs serveCommandFileSystem) Open(requestName string) (http.File, error) {
 
 	// First try to serve the request with a root prefix supplied in the CLI.
 	if f, err := fs.serveSourceTree(s.XContext(), name); err == nil {
-		log.WithField(`request`, requestName).
-			Print(`Found with root prefix`)
+		slog.Info(`Found with root prefix`, "request", requestName)
 		return f, nil
 	}
 
 	// If that didn't work, try without the prefix.
 	if f, err := fs.serveSourceTree(s.XContext(), requestName); err == nil {
-		log.WithField(`request`, requestName).
-			Print(`Found without prefix`)
+		slog.Info(`Found without prefix`, "request", requestName)
 		return f, nil
 	}
 
 	if isIndex {
 		// If there was no index.html file in any dirs, supply our own.
-		log.WithField(`request`, requestName).
-			Print(`Created faked index.html file`)
+		slog.Info(`Created faked index.html file`, "request", requestName)
 		return newFakeFile("index.html", []byte(`<html><head><meta charset="utf-8"><script src="`+base+`.js"></script></head><body></body></html>`)), nil
 	}
 
-	log.WithField(`request`, requestName).
-		Error(`Failed to find`)
+	slog.Error(`Failed to find`, "request", requestName)
 	return nil, os.ErrNotExist
 }
 

@@ -1355,3 +1355,24 @@ func TestNowMonotonic(t *testing.T) {
 		t.Errorf("time.Since(t0) = %v, want a small non-negative duration", d)
 	}
 }
+
+func TestTimerEarlyWakeup(t *testing.T) {
+	// Capture the host timeout so we can fire it early without relying on timing.
+	defer js.Global.Set("setTimeout", js.Global.Get("setTimeout"))
+	var wake *js.Object
+	js.Global.Set("setTimeout", func(f *js.Object) { wake = f })
+
+	timer := time.NewTimer(time.Hour)
+	if wake == nil {
+		t.Fatal("timer did not schedule a timeout")
+	}
+	early := wake
+	wake = nil
+	early.Invoke()
+	if wake == nil {
+		t.Error("timer did not schedule another timeout after an early wakeup")
+	}
+	if !timer.Stop() {
+		t.Error("timer expired before its deadline")
+	}
+}

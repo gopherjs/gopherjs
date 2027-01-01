@@ -722,7 +722,13 @@ func (fc *funcContext) evalAssignOperands(lhs ast.Expr) ast.Expr {
 	switch l := lhs.(type) {
 	case *ast.IndexExpr:
 		x, index := eval(l.X), l.Index
-		if fc.pkgCtx.Types[l.Index].Value == nil {
+		if m, ok := fc.typeOf(l.X).Underlying().(*types.Map); ok {
+			// Convert the key, since it may be an untyped nil, and clone it, since
+			// assigning a struct or an array variable overwrites it in place.
+			v := fc.newLocalVariable("_operand")
+			fc.Printf("%s = %s;", v, fc.translateImplicitConversionWithCloning(l.Index, m.Key()))
+			index = fc.newIdent(v, m.Key())
+		} else if fc.pkgCtx.Types[l.Index].Value == nil {
 			index = eval(l.Index)
 		}
 		return fc.setType(&ast.IndexExpr{X: x, Lbrack: l.Lbrack, Index: index, Rbrack: l.Rbrack}, fc.typeOf(l))

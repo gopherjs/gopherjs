@@ -1211,6 +1211,57 @@ func TestRangeAssignmentOrder(t *testing.T) {
 		}
 	})
 
+	t.Run("nil map key", func(t *testing.T) {
+		x, i := map[*int]int{}, 1
+		for i, x[nil] = range []int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v", i, x[nil]), "0 99"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+		y, i := map[any]int{}, 1
+		for i, y[nil] = range []int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v", i, y), "0 map[<nil>:99]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("constant map key", func(t *testing.T) {
+		x, i := map[any]int{}, 1
+		for i, x["a"] = range []int{99} {
+		}
+		if got, want := fmt.Sprintf("%v %v", i, x), "0 map[a:99]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("struct map key", func(t *testing.T) {
+		k, x := point{1}, map[point]point{}
+		for k, x[k] = range map[point]point{{2}: {3}} {
+		}
+		if got, want := fmt.Sprintf("%v %v", k, x), "{2} map[{1}:{3}]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("array map key", func(t *testing.T) {
+		k, x := [1]int{1}, map[[1]int]int{}
+		for k, x[k] = range map[[1]int]int{{2}: 3} {
+		}
+		if got, want := fmt.Sprintf("%v %v %v", k, len(x), x[[1]int{1}]), "[2] 1 3"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
+	t.Run("element of the key variable", func(t *testing.T) {
+		k := [2]int{1, 1}
+		for k, k[1] = range map[[2]int]int{{2, 2}: 3} {
+		}
+		if got, want := fmt.Sprint(k), "[2 3]"; got != want {
+			t.Errorf("Got: %s. Want: %s.", got, want)
+		}
+	})
+
 	t.Run("field of indexed struct", func(t *testing.T) {
 		x, i := []point{{10}, {20}}, 1
 		for i, x[i].v = range []int{99} {

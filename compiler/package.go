@@ -43,6 +43,11 @@ type pkgContext struct {
 	fileSet      *token.FileSet
 	errList      errlist.ErrorList
 	instanceSet  *typeparams.PackageInstanceSets
+	// Anonymous types containing local types of generic functions are distinct
+	// for each instantiation and need the resolver that created them.
+	contextualAnonTypes []contextualAnonType
+	anonTypeResolvers   map[*types.TypeName]*typeparams.Resolver
+	anonLocalTypes      typeutil.Map
 }
 
 // isMain returns true if this is the main package of the program.

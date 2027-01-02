@@ -522,6 +522,21 @@ func TestCopyOnSend(t *testing.T) {
 	}
 }
 
+func TestReflectCopyOnSend(t *testing.T) {
+	type S struct{ i int }
+	c := make(chan S, 2)
+	s := S{i: 42}
+	v := reflect.ValueOf(&s).Elem()
+	reflect.ValueOf(c).Send(v)
+	reflect.Select([]reflect.SelectCase{{Dir: reflect.SelectSend, Chan: reflect.ValueOf(c), Send: v}})
+	s.i = 10
+	for _, name := range []string{"Send", "Select"} {
+		if got := (<-c).i; got != 42 {
+			t.Errorf("%s sent %d, want 42", name, got)
+		}
+	}
+}
+
 func TestEmptySelectCase(t *testing.T) {
 	ch := make(chan int, 1)
 	ch <- 42

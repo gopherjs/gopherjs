@@ -449,3 +449,28 @@ func TestTableArrayAccess(t *testing.T) {
 		t.Errorf("first point's name was unexpected:\n\twant: %q\n\tgot:  %q", want, got)
 	}
 }
+
+// https://github.com/gopherjs/gopherjs/issues/773
+func TestReflectChanOfArrays(t *testing.T) {
+	want := [2]string{"Hello", "World"}
+	ch := make(chan [2]string, 2)
+	rch := reflect.ValueOf(ch)
+
+	a := want
+	v := reflect.ValueOf(&a).Elem()
+	rch.Send(v)
+	reflect.Select([]reflect.SelectCase{{Dir: reflect.SelectSend, Chan: rch, Send: v}})
+	a[0] = "Goodbye" // Must not change the values already sent.
+
+	if got, ok := rch.Recv(); !ok || got.Interface() != want {
+		t.Errorf("Recv() gave %v, %t, want %v, true", got, ok, want)
+	}
+	_, got, ok := reflect.Select([]reflect.SelectCase{{Dir: reflect.SelectRecv, Chan: rch}})
+	if !ok || got.Interface() != want {
+		t.Errorf("Select() gave %v, %t, want %v, true", got, ok, want)
+	}
+
+	if reflect.ValueOf((chan [2]string)(nil)).TrySend(v) {
+		t.Error("TrySend() on a nil channel gave true, want false")
+	}
+}

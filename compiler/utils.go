@@ -801,7 +801,7 @@ func isWrapped(ty types.Type) bool {
 		return true
 	case *types.Pointer:
 		_, isArray := t.Elem().Underlying().(*types.Array)
-		return isArray
+		return isArray || (ty != t && typesutil.IsJsObject(t))
 	}
 	return false
 }

@@ -778,6 +778,54 @@ func TestJSObjectPointerConversion(t *testing.T) {
 	}
 }
 
+func TestJSObjectPointerInterface(t *testing.T) {
+	type ref *js.Object
+	obj := js.Global.Get("Object").New()
+
+	t.Run("should keep its defined type when stored in an interface", func(t *testing.T) {
+		var i interface{} = ref(obj)
+
+		if _, ok := i.(ref); !ok {
+			t.Error("type assertion to ref failed")
+		}
+		switch i.(type) {
+		case ref:
+		default:
+			t.Error("type switch did not match ref")
+		}
+		if i != interface{}(ref(obj)) {
+			t.Error("not equal to the same ref in another interface")
+		}
+	})
+
+	t.Run("should preserve the value when unboxed", func(t *testing.T) {
+		for _, want := range []*js.Object{obj, nil, js.Undefined} {
+			var i interface{} = ref(want)
+			if got, ok := i.(ref); !ok || (*js.Object)(got) != want {
+				t.Error("type assertion changed the value")
+			}
+			switch got := i.(type) {
+			case ref:
+				if (*js.Object)(got) != want {
+					t.Error("type switch changed the value")
+				}
+			default:
+				t.Error("type switch did not match ref")
+			}
+			if i == interface{}(want) {
+				t.Error("ref and *js.Object should have different dynamic types")
+			}
+		}
+	})
+
+	t.Run("should retain the type through reflection", func(t *testing.T) {
+		var i interface{} = ref(obj)
+		if got, ok := reflect.ValueOf(i).Interface().(ref); !ok || (*js.Object)(got) != obj {
+			t.Error("reflect round trip changed the type or value")
+		}
+	})
+}
+
 func TestNil(t *testing.T) {
 	type S struct{ X int }
 	var s *S

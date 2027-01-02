@@ -1488,6 +1488,39 @@ func (v Value) Close() {
 //gopherjs:new
 var selectHelper = js.Global.Get("$select").Interface().(func(...any) *js.Object)
 
+// chanSendVal loads the value at ptr for sending on ch. Arrays and structs are
+// copied, same as the compiler does for a send statement.
+//
+//gopherjs:new
+func chanSendVal(ch, ptr *js.Object) *js.Object {
+	val := ptr
+	// An array is stored as a native JavaScript array, which has no $get.
+	if ptr.Get("$get") != js.Undefined {
+		val = ptr.Call("$get")
+	}
+	elem := ch.Get("$elem")
+	if elem == nil {
+		return val // ch is $chanNil.
+	}
+	switch abi.Kind(elem.Get("kind").Int()) {
+	case abi.Array, abi.Struct:
+		return js.Global.Call("$clone", val, elem)
+	}
+	return val
+}
+
+// chanSetRecv stores val, received from ch, at ptr.
+//
+//gopherjs:new
+func chanSetRecv(ch, ptr, val *js.Object) {
+	elem := ch.Get("$elem")
+	if abi.Kind(elem.Get("kind").Int()) == abi.Array {
+		elem.Call("copy", ptr, val)
+		return
+	}
+	ptr.Call("$set", val)
+}
+
 //gopherjs:replace
 func chanrecv(ch unsafe.Pointer, nb bool, val unsafe.Pointer) (selected, received bool) {
 	comms := [][]*js.Object{{js.InternalObject(ch)}}
@@ -1499,13 +1532,13 @@ func chanrecv(ch unsafe.Pointer, nb bool, val unsafe.Pointer) (selected, receive
 		return false, false
 	}
 	recvRes := selectRes.Index(1)
-	js.InternalObject(val).Call("$set", recvRes.Index(0))
+	chanSetRecv(js.InternalObject(ch), js.InternalObject(val), recvRes.Index(0))
 	return true, recvRes.Index(1).Bool()
 }
 
 //gopherjs:replace
 func chansend(ch unsafe.Pointer, val unsafe.Pointer, nb bool) bool {
-	comms := [][]*js.Object{{js.InternalObject(ch), js.InternalObject(val).Call("$get")}}
+	comms := [][]*js.Object{{js.InternalObject(ch), chanSendVal(js.InternalObject(ch), js.InternalObject(val))}}
 	if nb {
 		comms = append(comms, []*js.Object{})
 	}
@@ -1534,7 +1567,7 @@ func rselect(rselects []runtimeSelect) (chosen int, recvOK bool) {
 			var val *js.Object
 			if js.InternalObject(s.ch) != js.InternalObject(0) {
 				ch = js.InternalObject(s.ch)
-				val = js.InternalObject(s.val).Call("$get")
+				val = chanSendVal(ch, js.InternalObject(s.val))
 			}
 			comms[i] = []*js.Object{ch, val}
 		}
@@ -1543,7 +1576,7 @@ func rselect(rselects []runtimeSelect) (chosen int, recvOK bool) {
 	c := selectRes.Index(0).Int()
 	if SelectDir(rselects[c].dir) == SelectRecv {
 		recvRes := selectRes.Index(1)
-		js.InternalObject(rselects[c].val).Call("$set", recvRes.Index(0))
+		chanSetRecv(js.InternalObject(rselects[c].ch), js.InternalObject(rselects[c].val), recvRes.Index(0))
 		return c, recvRes.Index(1).Bool()
 	}
 	return c, false

@@ -330,6 +330,7 @@ func unsafe_New(typ *abi.Type) unsafe.Pointer {
 func makeInt(f flag, bits uint64, t Type) Value {
 	typ := t.common()
 	ptr := unsafe_New(typ)
+	v := Value{typ, ptr, f | flagIndir | flag(typ.Kind())}
 	switch typ.Kind() {
 	case abi.Int8:
 		*(*int8)(ptr) = int8(bits)
@@ -337,18 +338,38 @@ func makeInt(f flag, bits uint64, t Type) Value {
 		*(*int16)(ptr) = int16(bits)
 	case abi.Int, abi.Int32:
 		*(*int32)(ptr) = int32(bits)
-	case abi.Int64:
-		*(*int64)(ptr) = int64(bits)
 	case abi.Uint8:
 		*(*uint8)(ptr) = uint8(bits)
 	case abi.Uint16:
 		*(*uint16)(ptr) = uint16(bits)
 	case abi.Uint, abi.Uint32, abi.Uintptr:
 		*(*uint32)(ptr) = uint32(bits)
-	case abi.Uint64:
-		*(*uint64)(ptr) = uint64(bits)
+	case abi.Int64, abi.Uint64:
+		v.setObject(js.InternalObject(bits))
 	}
-	return Value{typ, ptr, f | flagIndir | flag(typ.Kind())}
+	return v
+}
+
+//gopherjs:replace
+func makeComplex(f flag, x complex128, t Type) Value {
+	typ := t.common()
+	v := Value{typ, unsafe_New(typ), f | flagIndir | flag(typ.Kind())}
+	v.setObject(js.InternalObject(x))
+	return v
+}
+
+// setObject sets v to the 64-bit integer or complex number x. These are JS
+// objects that carry their Go type, so x is rebuilt as an object of v's type.
+//
+//gopherjs:new
+func (v Value) setObject(x *js.Object) {
+	typ := v.typ().JsType()
+	if v.CanComplex() {
+		x = typ.New(x.Get("$real"), x.Get("$imag"))
+	} else {
+		x = typ.New(x.Get("$high"), x.Get("$low"))
+	}
+	js.InternalObject(v.ptr).Call("$set", x)
 }
 
 //gopherjs:replace
@@ -1388,6 +1409,55 @@ func (v Value) SetCap(n int) {
 	newSlice.Set("$length", s.Get("$length"))
 	newSlice.Set("$capacity", n)
 	js.InternalObject(v.ptr).Call("$set", newSlice)
+}
+
+//gopherjs:keep-original
+func (v Value) SetInt(x int64) {
+	if v.kind() == Int64 {
+		v.mustBeAssignable()
+		v.setObject(js.InternalObject(x))
+		return
+	}
+	v._gopherjs_original_SetInt(x)
+}
+
+//gopherjs:keep-original
+func (v Value) SetUint(x uint64) {
+	if v.kind() == Uint64 {
+		v.mustBeAssignable()
+		v.setObject(js.InternalObject(x))
+		return
+	}
+	v._gopherjs_original_SetUint(x)
+}
+
+//gopherjs:keep-original
+func (v Value) SetComplex(x complex128) {
+	if v.CanComplex() {
+		v.mustBeAssignable()
+		v.setObject(js.InternalObject(x))
+		return
+	}
+	v._gopherjs_original_SetComplex(x)
+}
+
+// Int converts to uint64 and back, because the stored value may be an object of
+// a named type, and int64(x) keeps it. Uint and Complex do the same.
+//
+//gopherjs:keep-original
+func (v Value) Int() int64 {
+	return int64(uint64(v._gopherjs_original_Int()))
+}
+
+//gopherjs:keep-original
+func (v Value) Uint() uint64 {
+	return uint64(int64(v._gopherjs_original_Uint()))
+}
+
+//gopherjs:keep-original
+func (v Value) Complex() complex128 {
+	x := v._gopherjs_original_Complex()
+	return complex(real(x), imag(x))
 }
 
 //gopherjs:replace

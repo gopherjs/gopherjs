@@ -42,6 +42,15 @@ var $flatten64 = x => {
     return x.$high * 4294967296 + x.$low;
 };
 
+// Matches Go's amd64 conversion: out-of-range, Inf, and NaN yield math.MinInt64.
+var $floatToInt64 = (f, typ) => {
+    if (f >= -9223372036854775808 && f < 9223372036854775808) {
+        var v = Math.trunc(f);
+        return new typ(Math.floor(v / 4294967296), v >>> 0);
+    }
+    return new typ(-2147483648, 0);
+};
+
 var $shiftLeft64 = (x, y) => {
     if (y === 0) {
         return x;

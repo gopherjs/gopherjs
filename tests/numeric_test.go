@@ -478,3 +478,88 @@ func TestMathTrunc(t *testing.T) {
 		t.Errorf("math.Trunc(NaN): got %v, want NaN", got)
 	}
 }
+
+func TestFloatToInt64(t *testing.T) {
+	checkOutOfRange := runtime.GOOS == "js" || runtime.GOARCH == "amd64"
+
+	f32Tests := []struct {
+		name       string
+		in         float32
+		want       int64
+		outOfRange bool
+	}{
+		{"MaxFloat32", math.MaxFloat32, math.MinInt64, true},
+		{"-MaxFloat32", -math.MaxFloat32, math.MinInt64, true},
+		{"+Inf", float32(math.Inf(1)), math.MinInt64, true},
+		{"-Inf", float32(math.Inf(-1)), math.MinInt64, true},
+		{"NaN", float32(math.NaN()), math.MinInt64, true},
+		{"0", 0, 0, false},
+		{"-0", float32(math.Copysign(0, -1)), 0, false},
+		{"0.5", 0.5, 0, false},
+		{"-0.5", -0.5, 0, false},
+		{"1.9", 1.9, 1, false},
+		{"-1.9", -1.9, -1, false},
+		{"2^32", 4294967296, 4294967296, false},
+		{"-2^32", -4294967296, -4294967296, false},
+		{"2^62", float32(1 << 62), 1 << 62, false},
+		{"-2^62", -float32(1 << 62), -(1 << 62), false},
+		{"max_in_range_f32", 9223371487098961920, 0x7fffff8000000000, false},
+		{"2^63", float32(1 << 63), math.MinInt64, true},
+		{"-2^63", -float32(1 << 63), math.MinInt64, false},
+		{"2^64", float32(1 << 64), math.MinInt64, true},
+		{"-2^64", -float32(1 << 64), math.MinInt64, true},
+	}
+	for _, tc := range f32Tests {
+		if tc.outOfRange && !checkOutOfRange {
+			continue
+		}
+		if got := int64(tc.in); got != tc.want {
+			t.Errorf("int64(float32(%s)): got %d (%x), want %d (%x)", tc.name, got, got, tc.want, tc.want)
+		}
+	}
+
+	f64Tests := []struct {
+		name       string
+		in         float64
+		want       int64
+		outOfRange bool
+	}{
+		{"MaxFloat64", math.MaxFloat64, math.MinInt64, true},
+		{"-MaxFloat64", -math.MaxFloat64, math.MinInt64, true},
+		{"+Inf", math.Inf(1), math.MinInt64, true},
+		{"-Inf", math.Inf(-1), math.MinInt64, true},
+		{"NaN", math.NaN(), math.MinInt64, true},
+		{"0", 0, 0, false},
+		{"-0", math.Copysign(0, -1), 0, false},
+		{"0.5", 0.5, 0, false},
+		{"-0.5", -0.5, 0, false},
+		{"1.9", 1.9, 1, false},
+		{"-1.9", -1.9, -1, false},
+		{"4294967295.5", 4294967295.5, 4294967295, false},
+		{"-4294967295.5", -4294967295.5, -4294967295, false},
+		{"4294967296.5", 4294967296.5, 4294967296, false},
+		{"-4294967296.5", -4294967296.5, -4294967296, false},
+		{"max_in_range_f64", math.Nextafter(float64(1<<63), 0), 0x7ffffffffffffc00, false},
+		{"2^63", float64(1 << 63), math.MinInt64, true},
+		{"-2^63", -float64(1 << 63), math.MinInt64, false},
+		{"below_-2^63", math.Nextafter(-float64(1<<63), math.Inf(-1)), math.MinInt64, true},
+		{"2^64", float64(1 << 64), math.MinInt64, true},
+	}
+	for _, tc := range f64Tests {
+		if tc.outOfRange && !checkOutOfRange {
+			continue
+		}
+		if got := int64(tc.in); got != tc.want {
+			t.Errorf("int64(float64(%s)): got %d (%x), want %d (%x)", tc.name, got, got, tc.want, tc.want)
+		}
+	}
+
+	type myFloat32 float32
+	type myInt64 int64
+	if checkOutOfRange {
+		mf := myFloat32(math.MaxFloat32)
+		if got, want := myInt64(mf), myInt64(math.MinInt64); got != want {
+			t.Errorf("myInt64(myFloat32(MaxFloat32)): got %d (%x), want %d (%x)", got, got, want, want)
+		}
+	}
+}

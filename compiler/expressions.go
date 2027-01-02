@@ -1232,6 +1232,9 @@ func (fc *funcContext) translateConversion(expr ast.Expr, desiredType types.Type
 					if basicExprType.Kind() == types.Uintptr { // this might be an Object returned from reflect.Value.Pointer()
 						return fc.formatExpr("new %1s(0, %2e.constructor === Number ? %2e : 1)", fc.typeName(desiredType), expr)
 					}
+					if isFloat(basicExprType) && !isUnsigned(t) {
+						return fc.formatExpr("$floatToInt64(%e, %s)", expr, fc.typeName(desiredType))
+					}
 					return fc.formatExpr("new %s(0, %e)", fc.typeName(desiredType), expr)
 				}
 				return fc.formatExpr("new %1s(%2h, %2l)", fc.typeName(desiredType), expr)

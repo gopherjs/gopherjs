@@ -521,6 +521,9 @@ func (fc *funcContext) newNamedTypeInstDecl(inst typeparams.Instance) (*Decl, er
 					// Array pointers have non-default constructors to support wrapping
 					// of the native objects.
 					constructor = "$arrayPtrCtor()"
+				} else if typesutil.IsJsObject(tPointer) {
+					// Box the raw JS value with the defined pointer's own type.
+					constructor = "function(v) { this.$val = v; }"
 				}
 			}
 			fc.Printf(`%s = $newType(%d, %s, %q, %t, "%s", %t, %s);`,
@@ -556,6 +559,9 @@ func (fc *funcContext) newNamedTypeInstDecl(inst typeparams.Instance) (*Decl, er
 		case *types.Array, *types.Chan, *types.Interface, *types.Map, *types.Pointer, *types.Slice, *types.Signature, *types.Struct:
 			d.TypeInitCode = fc.CatchOutput(1, func() {
 				fc.Printf("%s.init(%s);", fc.instName(inst), fc.initArgs(t))
+				if typesutil.IsJsObject(t) {
+					fc.Printf("%s.wrapped = true;", fc.instName(inst))
+				}
 			})
 		}
 	})

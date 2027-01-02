@@ -148,7 +148,7 @@ func (fc *funcContext) translateStmt(stmt ast.Stmt, label *types.Label) {
 			if implicit := fc.pkgCtx.Implicits[clause]; implicit != nil {
 				typ := fc.typeResolver.Substitute(implicit.Type())
 				value := refVar
-				if typesutil.IsJsObject(typ.Underlying()) {
+				if typesutil.IsJsObject(typ) {
 					value += ".$val.object"
 				} else if _, ok := typ.Underlying().(*types.Interface); !ok {
 					value += ".$val"

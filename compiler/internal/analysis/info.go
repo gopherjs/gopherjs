@@ -436,7 +436,7 @@ func (fi *FuncInfo) Visit(node ast.Node) ast.Visitor {
 		}
 		return fi
 	case *ast.RangeStmt:
-		if _, ok := fi.pkgInfo.TypeOf(n.X).Underlying().(*types.Chan); ok {
+		if _, ok := fi.resolver.Substitute(fi.pkgInfo.TypeOf(n.X)).Underlying().(*types.Chan); ok {
 			// for-range loop over a channel is blocking.
 			fi.markBlocking(fi.visitorStack)
 		}

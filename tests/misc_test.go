@@ -325,6 +325,27 @@ func TestLoopClosureWithGenericChannel(t *testing.T) {
 	}
 }
 
+func sumFromChannel[C ~chan int](c C) (sum int) {
+	for i := range c {
+		sum += i
+	}
+	return sum
+}
+
+func TestRangeOverGenericUnbufferedChannel(t *testing.T) {
+	c := make(chan int)
+	go func() {
+		for i := 1; i <= 3; i++ {
+			c <- i
+		}
+		close(c)
+	}()
+
+	if got, want := sumFromChannel(c), 6; got != want {
+		t.Errorf("Got: sum of received values %d. Want: %d.", got, want)
+	}
+}
+
 func TestNilInterfaceError(t *testing.T) {
 	defer func() {
 		if err := recover(); err == nil || !strings.Contains(err.(error).Error(), "nil pointer dereference") {

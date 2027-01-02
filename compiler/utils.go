@@ -112,6 +112,15 @@ func (fc *funcContext) Delayed(f func()) {
 	fc.delayedOutput = fc.CatchOutput(0, f)
 }
 
+// tupleArg returns the tuple to expand when a multi-valued call supplies all arguments.
+func (fc *funcContext) tupleArg(args []ast.Expr) *types.Tuple {
+	if len(args) != 1 {
+		return nil
+	}
+	tuple, _ := fc.typeOf(args[0]).(*types.Tuple)
+	return tuple
+}
+
 // expandTupleArgs converts a function call which argument is a tuple returned
 // by another function into a set of individual call arguments corresponding to
 // tuple elements.
@@ -130,12 +139,8 @@ func (fc *funcContext) Delayed(f func()) {
 //	_tuple := a()
 //	b(_tuple[0], _tuple[1])
 func (fc *funcContext) expandTupleArgs(argExprs []ast.Expr) []ast.Expr {
-	if len(argExprs) != 1 {
-		return argExprs
-	}
-
-	tuple, isTuple := fc.typeOf(argExprs[0]).(*types.Tuple)
-	if !isTuple {
+	tuple := fc.tupleArg(argExprs)
+	if tuple == nil {
 		return argExprs
 	}
 

@@ -767,6 +767,7 @@ func (fc *funcContext) translateExpr(expr ast.Expr) *expression {
 					}
 				}
 
+				recv = fc.prepareCallOperand(e, recv)
 				methodName := fc.methodName(sel.Obj().(*types.Func))
 				return fc.translateCall(e, sig, fc.formatExpr("%s.%s", recv, methodName))
 
@@ -783,7 +784,8 @@ func (fc *funcContext) translateExpr(expr ast.Expr) *expression {
 						fc.pkgCtx.errList = append(fc.pkgCtx.errList, types.Error{Fset: fc.pkgCtx.fileSet, Pos: f.Pos(), Msg: "field with js tag can not have func type with multiple results"})
 					}
 				}
-				return fc.translateCall(e, sig, fc.formatExpr("%e.%s", f.X, strings.Join(fields, ".")))
+				fun := fc.formatExpr("%e.%s", f.X, strings.Join(fields, "."))
+				return fc.translateCall(e, sig, fc.prepareCallOperand(e, fun))
 
 			case types.MethodExpr:
 				return fc.translateCall(e, sig, fc.translateExpr(f))
@@ -792,7 +794,7 @@ func (fc *funcContext) translateExpr(expr ast.Expr) *expression {
 				panic(fmt.Sprintf("unexpected sel.Kind(): %T", sel.Kind()))
 			}
 		default:
-			return fc.translateCall(e, sig, fc.translateExpr(plainFun))
+			return fc.translateCall(e, sig, fc.prepareCallOperand(e, fc.translateExpr(plainFun)))
 		}
 
 	case *ast.StarExpr:
@@ -873,6 +875,17 @@ func (fc *funcContext) translateExpr(expr ast.Expr) *expression {
 	}
 }
 
+// prepareCallOperand evaluates a function or method receiver with side effects
+// before expandTupleArgs emits a separate statement for g() in f()(g()).
+func (fc *funcContext) prepareCallOperand(call *ast.CallExpr, operand *expression) *expression {
+	if fc.tupleArg(call.Args) == nil || !analysis.HasSideEffect(call.Fun, fc.pkgCtx.Info.Info) {
+		return operand
+	}
+	tmp := fc.newLocalVariable("_fun")
+	fc.Printf("%s = %s;", tmp, operand)
+	return fc.formatExpr("%s", tmp)
+}
+
 func (fc *funcContext) translateCall(e *ast.CallExpr, sig *types.Signature, fun *expression) *expression {
 	args := fc.translateArgs(sig, e.Args, e.Ellipsis.IsValid())
 	if fc.Blocking[e] {
@@ -912,11 +925,12 @@ func (fc *funcContext) delegatedCall(expr *ast.CallExpr) (callable *expression, 
 		isJs = typesutil.IsJsPackage(fc.pkgCtx.Uses[fun.Sel].Pkg())
 	}
 	sig := typesutil.Signature{Sig: fc.typeOf(expr.Fun).Underlying().(*types.Signature)}
-	args := fc.translateArgs(sig.Sig, expr.Args, expr.Ellipsis.IsValid())
-
 	if !isBuiltin && !isJs {
 		// Normal function calls don't require wrappers.
-		callable = fc.translateExpr(expr.Fun)
+		callable = fc.prepareCallOperand(expr, fc.translateExpr(expr.Fun))
+	}
+	args := fc.translateArgs(sig.Sig, expr.Args, expr.Ellipsis.IsValid())
+	if callable != nil {
 		arglist = fc.formatExpr("[%s]", strings.Join(args, ", "))
 		return callable, arglist
 	}

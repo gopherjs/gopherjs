@@ -231,6 +231,23 @@ func TestReflectionOnJsField(t *testing.T) {
 	}
 }
 
+func TestReflectSetsJsFieldOnce(t *testing.T) {
+	var calls []string
+	o := js.Global.Get("Object").New()
+	js.Global.Get("Object").Call("defineProperty", o, "delay", js.M{
+		"get": func() { calls = append(calls, "get") },
+		"set": func(int) { calls = append(calls, "set") },
+	})
+	s := struct {
+		*js.Object
+		Delay time.Duration `js:"delay"`
+	}{Object: o}
+	reflect.ValueOf(&s).Elem().Field(1).SetInt(1)
+	if len(calls) != 1 || calls[0] != "set" {
+		t.Errorf("Got JS accessor calls %v, want [set]", calls)
+	}
+}
+
 func TestUnboxing(t *testing.T) {
 	a := StructWithJsField1{Object: js.Global.Get("Object").New()}
 	b := &StructWithJsField2{object: js.Global.Get("Object").New()}

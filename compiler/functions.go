@@ -259,6 +259,10 @@ func (fc *funcContext) translateFunctionBody(typ *ast.FuncType, recv *ast.Ident,
 			if isWrapped(fc.typeOf(recv)) {
 				this = "this.$val" // Unwrap receiver value.
 			}
+			if recvType := fc.typeOf(recv); hasValueSemantics(recvType) && analysis.MayModify(body, fc.pkgCtx.Defs[recv], fc.pkgCtx.Info.Info) {
+				// Calls through an interface pass the original value.
+				this = fmt.Sprintf("$clone(%s, %s)", this, fc.typeName(recvType))
+			}
 			fc.Printf("%s = %s;", fc.translateExpr(recv), this)
 		}
 

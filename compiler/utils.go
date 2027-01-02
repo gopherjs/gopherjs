@@ -797,6 +797,16 @@ func isBlank(expr ast.Expr) bool {
 	return false
 }
 
+// hasValueSemantics returns true for types that are copied on assignment in Go,
+// but are represented by JS objects, so the generated code has to copy them.
+func hasValueSemantics(ty types.Type) bool {
+	switch ty.Underlying().(type) {
+	case *types.Struct, *types.Array:
+		return true
+	}
+	return false
+}
+
 // isWrapped returns true for types that may need to be boxed to access full
 // functionality of the Go type.
 //

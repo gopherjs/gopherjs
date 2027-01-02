@@ -1400,6 +1400,11 @@ func (fc *funcContext) translateImplicitConversion(expr ast.Expr, desiredType ty
 			// wrap JS object into js.Object struct when converting to interface
 			return fc.formatExpr("new $jsObjectPtr(%e)", expr)
 		}
+		if _, isLit := astutil.RemoveParens(expr).(*ast.CompositeLit); !isLit && hasValueSemantics(exprType) {
+			// The interface must hold its own copy, or it would see later changes to
+			// the variable. There's no need to copy a new value.
+			return fc.formatExpr("new %1s($clone(%2e, %1s))", fc.typeName(exprType), expr)
+		}
 		if isWrapped(exprType) {
 			return fc.formatExpr("new %s(%e)", fc.typeName(exprType), expr)
 		}

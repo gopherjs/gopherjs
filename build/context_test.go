@@ -151,6 +151,42 @@ func TestImportInvalidIncJSBuildConstraint(t *testing.T) {
 	}
 }
 
+func TestImportShouldIncludeIncJSFilesHoldingNULBytes(t *testing.T) {
+	const source = "var s = \"\x00 +build\";"
+	ctx := simpleCtx{bctx: *buildutil.FakeContext(map[string]map[string]string{
+		"p": {"p.go": "package p", "nul.inc.js": source},
+	})}
+	pkg, err := ctx.Import("p", "", 0)
+	if err != nil {
+		t.Fatalf("should include an unconstrained .inc.js file that holds a NUL byte and mentions +build: %v", err)
+	}
+	var got []string
+	for _, f := range pkg.JSFiles {
+		got = append(got, string(f.Content))
+	}
+	if diff := cmp.Diff([]string{source}, got); diff != "" {
+		t.Errorf("should include the .inc.js file with its contents unchanged (-want +got):\n%s", diff)
+	}
+}
+
+func TestImportShouldIncludeOnlyIncJSFilesNamedForTheTarget(t *testing.T) {
+	ctx := simpleCtx{bctx: *buildutil.FakeContext(map[string]map[string]string{
+		"example.org/p": {"p.go": "package p", "app_js.inc.js": "js();", "app_windows.inc.js": "windows();", "app_linux.inc.js": "//go:build js\n\nlinux();"},
+	})}
+	ctx.bctx.GOOS, ctx.bctx.GOARCH = "js", "ecmascript"
+	pkg, err := ctx.Import("example.org/p", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range pkg.JSFiles {
+		got = append(got, filepath.Base(f.Path))
+	}
+	if diff := cmp.Diff([]string{"app_js.inc.js"}, got); diff != "" {
+		t.Errorf("should include only the .inc.js files whose filename suffix matches the build target (-want +got):\n%s", diff)
+	}
+}
+
 func TestChainedCtx(t *testing.T) {
 	// Construct a chained context of two fake contexts so that we could verify
 	// fallback behavior.
